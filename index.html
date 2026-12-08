@@ -356,7 +356,11 @@
       <button data-t="dark" aria-label="Тёмная"><span class="lf">Тёмная</span><span class="ls">Тёмн.</span></button>
       <button data-t="paper" aria-label="Бумага"><span class="lf">Бумага</span><span class="ls">Бум.</span></button>
     </span>
-    <span class="seg" id="weekSeg" style="margin-left:auto;">
+    <span class="seg" id="subSeg" style="margin-left:auto;">
+      <button data-s="1">1 подгр.</button>
+      <button data-s="2">2 подгр.</button>
+    </span>
+    <span class="seg" id="weekSeg">
       <button data-w="auto" class="active">Авто</button>
       <button data-w="denom">Знам.</button>
       <button data-w="num">Числ.</button>
@@ -415,7 +419,7 @@
 </div>
 
 <!-- ?v= — меняй при каждом обновлении schedule-data.js, чтобы телефоны не брали старую копию из кэша -->
-<script src="schedule-data.js?v=2026-11-25-auto1"></script>
+<script src="schedule-data.js?v=2026-12-08-auto1"></script>
 <script>
 (function(){
   "use strict";
@@ -509,7 +513,8 @@
   var CALENDAR_MIN = new Date(2026, 8, 1);
   var CALENDAR_MAX = new Date(2027, 0, 31);
 
-  var state = { weekOverride:"auto", selectedDate:null, calMonth:null, calOpen:false, followToday:true };
+  var state = { weekOverride:"auto", selectedDate:null, calMonth:null, calOpen:false, followToday:true, sub:"1" };
+  try { var _s = localStorage.getItem("scheduleSub"); if (_s === "1" || _s === "2") state.sub = _s; } catch(e){}
   function effectiveWeekType(date){ return state.weekOverride === "auto" ? weekType(date) : state.weekOverride; }
   function setWeekOverride(v){
     state.weekOverride = v;
@@ -541,7 +546,7 @@
       var key = dateKey(date);
       for (var i=0;i<SCHEDULE_PERIODS.length;i++){
         var sp = SCHEDULE_PERIODS[i];
-        if (key >= sp.from && key <= sp.to) return sp.schedule;
+        if (key >= sp.from && key <= sp.to) return (sp.subgroups && sp.subgroups[state.sub]) || sp.schedule;
       }
     }
     return SCHEDULE;
@@ -1052,6 +1057,22 @@
     renderAll();
   });
 
+  var subSeg = document.getElementById("subSeg");
+  function syncSub(){
+    Array.prototype.forEach.call(subSeg.querySelectorAll("button"), function(b){
+      b.classList.toggle("active", b.getAttribute("data-s") === state.sub);
+    });
+  }
+  syncSub();
+  subSeg.addEventListener("click", function(e){
+    var btn = e.target.closest("button");
+    if (!btn) return;
+    state.sub = btn.getAttribute("data-s");
+    try { localStorage.setItem("scheduleSub", state.sub); } catch(err){}
+    syncSub();
+    renderAll();
+  });
+
   var themeSeg = document.getElementById("themeSeg");
   (function initThemeButtons(){
     var saved = "";
@@ -1076,7 +1097,7 @@
   // поэтому остальной код ничего о ней не знает.
   (function liquidGlass(){
     var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var groups = [document.getElementById("themeSeg"), document.getElementById("weekSeg"), document.getElementById("dayTabs")];
+    var groups = [document.getElementById("themeSeg"), document.getElementById("subSeg"), document.getElementById("weekSeg"), document.getElementById("dayTabs")];
 
     function geom(b){ return { l: b.offsetLeft, t: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }; }
     function place(th, g){
