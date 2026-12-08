@@ -240,6 +240,11 @@
 
   /* ближайшие объявления — над карточкой «Сейчас» */
   #annStrip{display:flex; flex-direction:column; gap:8px;}
+  .subPick{display:flex; flex-direction:column; gap:6px;}
+  .subPickLabel{font-size:var(--fs-eyebrow); font-weight:var(--fw-eyebrow); letter-spacing:var(--ls-eyebrow); text-transform:uppercase; color:var(--text2); padding-left:4px;}
+  .seg.subseg{width:100%; border-radius:14px; padding:4px; gap:4px;}
+  .seg.subseg button{flex:1; min-height:48px; border-radius:11px; font-size:var(--fs-b); font-weight:650; letter-spacing:0; text-transform:none; color:var(--text2);}
+  .seg.subseg button.active{color:#fff; background:var(--accent); box-shadow:0 4px 14px rgba(10,132,255,0.35);}
   #annStrip:empty{display:none;}
   .annStrip{display:flex; align-items:center; gap:8px; width:100%; appearance:none; border:1px solid transparent; font-family:inherit; text-align:left; cursor:pointer;
     padding:10px 14px; border-radius:14px; background:var(--warn-bg); color:var(--warn); font-size:var(--fs-c); font-weight:500; letter-spacing:var(--ls-c);}
@@ -356,14 +361,18 @@
       <button data-t="dark" aria-label="Тёмная"><span class="lf">Тёмная</span><span class="ls">Тёмн.</span></button>
       <button data-t="paper" aria-label="Бумага"><span class="lf">Бумага</span><span class="ls">Бум.</span></button>
     </span>
-    <span class="seg" id="subSeg" style="margin-left:auto;">
-      <button data-s="1">1 подгр.</button>
-      <button data-s="2">2 подгр.</button>
-    </span>
-    <span class="seg" id="weekSeg">
+    <span class="seg" id="weekSeg" style="margin-left:auto;">
       <button data-w="auto" class="active">Авто</button>
       <button data-w="denom">Знам.</button>
       <button data-w="num">Числ.</button>
+    </span>
+  </div>
+
+  <div class="subPick">
+    <span class="subPickLabel">Моя подгруппа</span>
+    <span class="seg subseg" id="subSeg" role="radiogroup" aria-label="Подгруппа">
+      <button data-s="1" role="radio">1 подгруппа</button>
+      <button data-s="2" role="radio">2 подгруппа</button>
     </span>
   </div>
 
@@ -419,7 +428,7 @@
 </div>
 
 <!-- ?v= — меняй при каждом обновлении schedule-data.js, чтобы телефоны не брали старую копию из кэша -->
-<script src="schedule-data.js?v=2026-12-08-auto1"></script>
+<script src="schedule-data.js?v=2026-12-08-auto2"></script>
 <script>
 (function(){
   "use strict";
@@ -1060,7 +1069,9 @@
   var subSeg = document.getElementById("subSeg");
   function syncSub(){
     Array.prototype.forEach.call(subSeg.querySelectorAll("button"), function(b){
-      b.classList.toggle("active", b.getAttribute("data-s") === state.sub);
+      var on = b.getAttribute("data-s") === state.sub;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-checked", on ? "true" : "false");
     });
   }
   syncSub();
