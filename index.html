@@ -76,28 +76,30 @@
     color:var(--text);
     font-family:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     margin:0;
-    padding-inline:16px;
-    padding-block:20px 48px;
+    padding-inline:0;
+    padding-block:20px 104px;   /* внизу место под нижнее меню (55 px + зазор) */
     display:flex;
     justify-content:center;
   }
   /* элементы, которые НЕ пересоздаются в JS каждый рендер — на них смена темы
      и смена состояния (active/today/selected) реально анимируется */
-  body, .card, .hero, .pill, .seg, .seg button, .daytabs button, .calBlock, .calCell,
-  .room-tag, .calNav button, .calToday, .row.active, .status, .daynote{
+  body, .card, .hero, .pill, .calBlock, .calCell,
+  .room-tag, .calNav button, .row.active, .status, .daynote{
     transition:background-color var(--t-med) var(--ease), color var(--t-med) var(--ease),
                border-color var(--t-med) var(--ease), box-shadow var(--t-med) var(--ease);
   }
-  .seg button, .daytabs button, .calCell:not(.pad), .calNav button, .calToday, .calToggle{
+  .calCell:not(.pad), .calNav button{
     transition:background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease),
                border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease),
                transform var(--t-fast) var(--ease);
   }
-  .seg button:active, .daytabs button:not(.active):active, .calCell:not(.pad):not(.disabled):active,
-  .calNav button:not(:disabled):active, .calToday:active, .calToggle:active{
+  .calCell:not(.pad):not(.disabled):active, .calNav button:not(:disabled):active{
     transform:scale(0.94);
   }
   .app{width:100%; max-width:520px; display:flex; flex-direction:column; gap:16px;}
+  /* на всю ширину экрана: стеклянные слои переключателей по задумке выходят за свои края на 28 px —
+     обрезаем их по краю экрана (иначе на телефоне страница получает горизонтальную прокрутку) */
+  .shell{flex:1; min-width:0; display:flex; justify-content:center; padding-inline:16px; overflow-x:clip;}
 
   .topbar{display:flex; align-items:flex-start; justify-content:space-between; gap:12px;}
   .titleblock{min-width:0;}
@@ -108,15 +110,6 @@
   .clock .time{margin:0; font-size:var(--fs-l); font-weight:var(--fw-l); letter-spacing:var(--ls-l); line-height:1.05; font-variant-numeric:tabular-nums;}
   .clock .date{font-size:var(--fs-c); font-weight:var(--fw-c); letter-spacing:var(--ls-c); color:var(--text2); margin-top:4px;}
 
-  .controlbar{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
-  /* на телефоне обе группы кнопок помещаются в одну строку */
-  .seg .ls{display:none;}
-  @media (max-width:420px){
-    .controlbar{gap:6px;}
-    .controlbar .seg button{padding:6px 5px; letter-spacing:0.02em;}
-    .seg .lf{display:none;}
-    .seg .ls{display:inline;}
-  }
   .pill{
     display:inline-flex; align-items:center; gap:6px;
     padding:6px 12px; border-radius:100px;
@@ -130,54 +123,6 @@
   .pill.denom .dot{background:#FF375F;}
   .dot{width:7px; height:7px; border-radius:50%;}
 
-  .seg{display:flex; background:rgba(118,118,128,0.14); border-radius:9px; padding:2px; gap:2px;}
-  .seg button{
-    appearance:none; border:none; background:transparent; color:var(--text);
-    font-family:inherit; font-size:var(--fs-eyebrow); font-weight:var(--fw-eyebrow); letter-spacing:0.04em;
-    padding:6px 10px; border-radius:7px; cursor:pointer; text-transform:uppercase;
-  }
-  .seg button.active{background:var(--card-solid); box-shadow:0 1px 3px rgba(0,0,0,0.15);}
-
-  /* «Жидкое стекло» (по мотивам iOS 26 Liquid Glass, GetStream/awesome-liquid-glass):
-     подсветка выбранной кнопки — отдельная капля .gthumb под кнопками. При переключении
-     она перетекает к новой кнопке (тянется в полёте, сплющивается при посадке, дрожит как желе),
-     при нажатии раздувается в прозрачную стеклянную линзу. Включается классом .glassy (JS). */
-  .glassy{position:relative;}
-  .glassy > button{position:relative; z-index:1;}
-  .seg.glassy button.active{background:transparent; box-shadow:none;}
-  .daytabs.glassy button.active{background:transparent; border-color:transparent;}
-  /* белый текст — только когда капля долетела (класс .lit ставит JS), иначе цифра пропадает на лету */
-  .daytabs.glassy button.active:not(.lit), .daytabs.glassy button.active:not(.lit) .n{color:var(--text);}
-  /* в полёте синяя капля идёт ПОВЕРХ карточек дней прозрачным стеклом, при посадке уходит под кнопку */
-  .daytabs .gthumb.flying{
-    z-index:2;
-    background:linear-gradient(180deg, rgba(255,255,255,0.42), rgba(255,255,255,0.04) 60%), rgba(10,132,255,0.55);
-    -webkit-backdrop-filter:saturate(1.7) brightness(1.05); backdrop-filter:saturate(1.7) brightness(1.05);
-    box-shadow:0 6px 18px rgba(10,132,255,0.35), inset 0 1px 1px rgba(255,255,255,0.8), inset 0 -1px 2px rgba(0,0,0,0.12), inset 0 0 0 1px rgba(255,255,255,0.3);
-  }
-  .gthumb{
-    position:absolute; left:0; top:0; width:0; height:0; z-index:0; pointer-events:none;
-    border-radius:7px; background:var(--card-solid);
-    box-shadow:0 1px 3px rgba(0,0,0,0.15), inset 0 1px 0 rgba(255,255,255,0.65), inset 0 0 0 0.5px rgba(255,255,255,0.35);
-    transition:scale 0.32s cubic-bezier(.3,1.7,.5,1), background-color 0.2s, box-shadow 0.2s, opacity 0.2s;
-  }
-  .daytabs .gthumb{
-    border-radius:14px;
-    background:linear-gradient(180deg, rgba(255,255,255,0.30), rgba(255,255,255,0) 55%), var(--accent);
-    box-shadow:0 4px 14px rgba(10,132,255,0.35), inset 0 1px 0 rgba(255,255,255,0.55), inset 0 -1px 1px rgba(0,0,0,0.12);
-  }
-  /* линза: нажали и держим — капля раздувается и становится прозрачным стеклом */
-  .gthumb.lens{
-    scale:1.12 1.22;
-    background:rgba(255,255,255,0.28);
-    -webkit-backdrop-filter:blur(1.5px) saturate(1.8) brightness(1.08); backdrop-filter:blur(1.5px) saturate(1.8) brightness(1.08);
-    box-shadow:0 8px 22px rgba(0,0,0,0.18), inset 0 1px 1px rgba(255,255,255,0.95), inset 0 -1px 2px rgba(0,0,0,0.10), inset 0 0 0 1px rgba(255,255,255,0.45);
-  }
-  .daytabs .gthumb.lens{
-    scale:1.08 1.1;
-    background:linear-gradient(180deg, rgba(255,255,255,0.45), rgba(255,255,255,0.05) 60%), rgba(10,132,255,0.55);
-  }
-  @media (prefers-reduced-motion: reduce){ .gthumb{transition:none;} .gthumb.lens{scale:none;} }
 
   .hero{
     background:var(--card); backdrop-filter:var(--blur); -webkit-backdrop-filter:var(--blur);
@@ -208,26 +153,6 @@
   }
   .room-tag.num::before{content:"АУД"; font-size:9px; font-weight:700; letter-spacing:0.06em; opacity:0.55;}
 
-  .daytabs{display:flex; gap:5px; overflow-x:auto; padding-bottom:2px; scrollbar-width:none;}
-  .daytabs::-webkit-scrollbar{display:none;}
-  .daytabs button{
-    flex:1; min-width:38px; appearance:none; border:1px solid var(--sep); background:var(--card);
-    backdrop-filter:var(--blur); -webkit-backdrop-filter:var(--blur);
-    color:var(--text); font-family:inherit; font-size:var(--fs-c); font-weight:var(--fw-c); letter-spacing:var(--ls-c);
-    padding:10px 0; border-radius:14px; cursor:pointer; text-align:center;
-  }
-  .daytabs button .n{display:block; font-size:var(--fs-m); font-weight:var(--fw-m); letter-spacing:var(--ls-m); margin-top:2px;}
-  .daytabs button.today{border-color:var(--accent);}
-  .daytabs button.active{background:var(--accent); border-color:var(--accent); color:#fff;}
-  .daytabs button.active .n{color:#fff;}
-  /* стрелки недели — половина ширины кнопки дня */
-  .daytabs button.wk{flex:0.5; min-width:19px; padding:0; display:flex; align-items:center; justify-content:center; color:var(--text2);}
-  .daytabs button.wk i{display:block; width:8px; height:8px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; border-radius:1px;}
-  .daytabs button.wk.prev i{transform:rotate(135deg); margin-left:3px;}
-  .daytabs button.wk.next i{transform:rotate(-45deg); margin-right:3px;}
-  .daytabs button.wk:not(:disabled):hover{color:var(--accent); border-color:var(--accent);}
-  .daytabs button.wk:not(:disabled):active{transform:scale(0.9);}
-  .daytabs button.wk:disabled{opacity:0.3; cursor:default;}
 
   /* перемена между парами */
   /* тихая строка: без фона и рамки, мелкий приглушённый текст */
@@ -242,9 +167,6 @@
   #annStrip{display:flex; flex-direction:column; gap:8px;}
   .subPick{display:flex; flex-direction:column; gap:6px;}
   .subPickLabel{font-size:var(--fs-eyebrow); font-weight:var(--fw-eyebrow); letter-spacing:var(--ls-eyebrow); text-transform:uppercase; color:var(--text2); padding-left:4px;}
-  .seg.subseg{width:100%; border-radius:14px; padding:4px; gap:4px;}
-  .seg.subseg button{flex:1; min-height:48px; border-radius:11px; font-size:var(--fs-b); font-weight:650; letter-spacing:0; text-transform:none; color:var(--text2);}
-  .seg.subseg button.active{color:#fff; background:var(--accent); box-shadow:0 4px 14px rgba(10,132,255,0.35);}
   #annStrip:empty{display:none;}
   .annStrip{display:flex; align-items:center; gap:8px; width:100%; appearance:none; border:1px solid transparent; font-family:inherit; text-align:left; cursor:pointer;
     padding:10px 14px; border-radius:14px; background:var(--warn-bg); color:var(--warn); font-size:var(--fs-c); font-weight:500; letter-spacing:var(--ls-c);}
@@ -289,21 +211,7 @@
   .foot{text-align:center; font-size:11px; font-weight:var(--fw-c); letter-spacing:0.02em; color:var(--text3); line-height:1.7; padding:4px 8px 0;}
 
   .calBlock{background:var(--card); backdrop-filter:var(--blur); -webkit-backdrop-filter:var(--blur); border:1px solid var(--sep); border-radius:20px; box-shadow:var(--shadow); overflow:hidden;}
-  .calToggle{
-    width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px;
-    appearance:none; border:none; background:transparent; color:var(--text); font-family:inherit;
-    padding:14px 16px; cursor:pointer; text-align:left;
-  }
-  .calToggle .lbl{font-size:var(--fs-b); font-weight:var(--fw-b); letter-spacing:var(--ls-b);}
-  .calToggle .sub{display:block; font-size:var(--fs-c); font-weight:var(--fw-c); letter-spacing:var(--ls-c); color:var(--text2); margin-top:2px;}
-  .calChev{flex:none; width:9px; height:9px; border-right:2px solid var(--text2); border-bottom:2px solid var(--text2); transform:rotate(45deg); transition:transform var(--t-med) var(--ease); margin-right:4px;}
-  .calToggle.open .calChev{transform:rotate(225deg); margin-top:4px; margin-right:0;}
-  .calBody{
-    display:grid; grid-template-rows:0fr; opacity:0;
-    transition:grid-template-rows var(--t-slow) var(--ease), opacity var(--t-fast) var(--ease);
-  }
-  .calBody.open{ grid-template-rows:1fr; opacity:1; transition:grid-template-rows var(--t-slow) var(--ease), opacity var(--t-med) var(--ease) 60ms; }
-  .calBodyInner{ overflow:hidden; min-height:0; padding:4px 14px 16px; border-top:1px solid var(--sep); }
+  .calBodyInner{ padding:4px 16px 16px; }
   .calNav{display:flex; align-items:center; justify-content:space-between; padding:12px 2px 10px;}
   .calNav button{
     appearance:none; border:none; background:rgba(118,118,128,0.14); color:var(--text);
@@ -326,7 +234,45 @@
   .calCell.selected .evd{background:#fff;}
   .calCell.disabled{color:var(--text3); opacity:0.35; cursor:default;}
   .calHint{font-size:var(--fs-c); font-weight:var(--fw-c); letter-spacing:var(--ls-c); color:var(--text2); padding:10px 2px 0; line-height:1.5;}
-  .calToday{margin-top:10px; width:100%; appearance:none; border:1px solid var(--sep); background:transparent; color:var(--accent); font-family:inherit; font-size:var(--fs-c); font-weight:600; padding:9px; border-radius:11px; cursor:pointer;}
+
+  /* ---- вкладки приложения и стеклянные переключатели (glass-tabbar.js) ---- */
+  /* стекло берёт светлую/тёмную подложку из color-scheme страницы — приводим его в соответствие с темой */
+  :root{color-scheme:light dark;}
+  :root[data-theme="light"], :root[data-theme="paper"]{color-scheme:light;}
+  :root[data-theme="dark"]{color-scheme:dark;}
+
+  .tabpanel{display:flex; flex-direction:column; gap:16px;}
+  .tabpanel.in{animation:tabIn .32s cubic-bezier(.32,.72,0,1) both;}
+  @keyframes tabIn{from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:none;}}
+  .pagehead h1{margin:0; font-size:var(--fs-l); font-weight:var(--fw-l); letter-spacing:var(--ls-l); line-height:1.05;}
+  .group{display:flex; flex-direction:column; gap:8px;}
+  .groupLabel{font-size:var(--fs-eyebrow); font-weight:var(--fw-eyebrow); letter-spacing:var(--ls-eyebrow); text-transform:uppercase; color:var(--text2); padding-left:4px;}
+  .setcard{padding:4px 0;}
+  .setrow{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-bottom:1px solid var(--sep); font-size:var(--fs-b); font-weight:var(--fw-b);}
+  .setrow:last-child{border-bottom:none;}
+  .setrow span:last-child{color:var(--text2); font-variant-numeric:tabular-nums;}
+
+  glass-tab-bar{display:block;}
+  /* переключатели внутри страницы: без нижнего отступа под «домой», подпись крупнее, чем у нижнего меню */
+  glass-tab-bar.inline{--safe-bottom:0px; --seg-size:13px; --seg-lh:16px;}
+  /* дни недели: сверху «Пн», под ним число (число — иконка вкладки) */
+  glass-tab-bar.days{--seg-dir:column-reverse; --seg-icon:24px; --seg-size:11px; --seg-lh:13px; --seg-gap:0px; --seg-ls:.04em;}
+  .dayrow{display:flex; align-items:center; gap:4px;}
+  .dayrow glass-tab-bar{flex:1; min-width:0;}
+  .wk{flex:none; width:40px; height:56px; appearance:none; border:none; background:transparent; color:var(--text2); display:grid; place-items:center; cursor:pointer; border-radius:20px; transition:color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);}
+  .wk i{display:block; width:9px; height:9px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; border-radius:1px;}
+  .wk.prev i{transform:rotate(135deg); margin-left:3px;}
+  .wk.next i{transform:rotate(-45deg); margin-right:3px;}
+  .wk:not(:disabled):hover{color:var(--accent);}
+  .wk:not(:disabled):active{transform:scale(0.9);}
+  .wk:disabled{opacity:0.3; cursor:default;}
+
+  /* запасной вариант, если компонент не загрузился: те же вкладки обычными кнопками */
+  glass-tab-bar:not(:defined){display:flex; gap:4px; padding:4px; border-radius:999px; background:rgba(118,118,128,0.14);}
+  glass-tab-bar:not(:defined) button{flex:1; min-height:40px; appearance:none; border:none; background:transparent; color:var(--text2); font:inherit; font-size:13px; border-radius:999px; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center;}
+  glass-tab-bar:not(:defined) button.on{background:var(--card-solid); color:var(--accent); box-shadow:0 1px 3px rgba(0,0,0,0.15);}
+  glass-tab-bar:not(:defined) button.act{flex:none; padding:0 14px; color:var(--accent);}
+  glass-tab-bar[fixed]:not(:defined){position:fixed; left:12px; right:12px; bottom:calc(8px + env(safe-area-inset-bottom,0px)); z-index:50; max-width:520px; margin:0 auto; background:var(--card); backdrop-filter:var(--blur); -webkit-backdrop-filter:var(--blur); border:1px solid var(--sep);}
 </style>
 
 <script>
@@ -339,71 +285,62 @@
   })();
 </script>
 
+<div class="shell">
 <div class="app">
-  <div class="topbar">
-    <div class="titleblock">
-      <div class="titleline">
-        <h1>25-ПРО-1</h1>
-        <span class="pill" id="weekPill"><span class="dot"></span><span id="weekPillText">—</span></span>
+
+  <!-- Вкладка «Расписание» -->
+  <section class="tabpanel" id="panel-schedule" aria-label="Расписание">
+    <div class="topbar">
+      <div class="titleblock">
+        <div class="titleline">
+          <h1>25-ПРО-1</h1>
+          <span class="pill" id="weekPill"><span class="dot"></span><span id="weekPillText">—</span></span>
+        </div>
+        <p>Колледж им. Кумаша Нургалиева</p>
       </div>
-      <p>Колледж им. Кумаша Нургалиева</p>
+      <div class="clock">
+        <div class="time" id="clockTime">--:--</div>
+        <div class="date" id="clockDate">—</div>
+      </div>
     </div>
-    <div class="clock">
-      <div class="time" id="clockTime">--:--</div>
-      <div class="date" id="clockDate">—</div>
+
+    <glass-tab-bar class="inline" id="weekBar" no-action height="40" padding="0" active-tint="var(--accent)" inactive-tint="var(--text2)" aria-label="Неделя"></glass-tab-bar>
+
+    <div class="subPick">
+      <span class="subPickLabel">Моя подгруппа</span>
+      <glass-tab-bar class="inline" id="subBar" no-action height="48" padding="0" active-tint="var(--accent)" inactive-tint="var(--text2)" aria-label="Подгруппа"></glass-tab-bar>
     </div>
-  </div>
 
-  <div class="controlbar">
-    <span class="seg" id="themeSeg">
-      <button data-t="" aria-label="Система"><span class="lf">Система</span><span class="ls">Сист.</span></button>
-      <button data-t="light" aria-label="Светлая"><span class="lf">Светлая</span><span class="ls">Свет.</span></button>
-      <button data-t="dark" aria-label="Тёмная"><span class="lf">Тёмная</span><span class="ls">Тёмн.</span></button>
-      <button data-t="paper" aria-label="Бумага"><span class="lf">Бумага</span><span class="ls">Бум.</span></button>
-    </span>
-    <span class="seg" id="weekSeg" style="margin-left:auto;">
-      <button data-w="auto" class="active">Авто</button>
-      <button data-w="denom">Знам.</button>
-      <button data-w="num">Числ.</button>
-    </span>
-  </div>
+    <div id="annStrip"></div>
 
-  <div class="subPick">
-    <span class="subPickLabel">Моя подгруппа</span>
-    <span class="seg subseg" id="subSeg" role="radiogroup" aria-label="Подгруппа">
-      <button data-s="1" role="radio">1 подгруппа</button>
-      <button data-s="2" role="radio">2 подгруппа</button>
-    </span>
-  </div>
-
-  <div id="annStrip"></div>
-
-  <div class="hero" id="hero">
-    <div class="herorow">
-      <span class="label" id="heroLabel">Сейчас</span>
-      <span class="status live" id="heroStatus">—</span>
+    <div class="hero" id="hero">
+      <div class="herorow">
+        <span class="label" id="heroLabel">Сейчас</span>
+        <span class="status live" id="heroStatus">—</span>
+      </div>
+      <div class="subject" id="heroSubject">Загрузка…</div>
+      <div class="meta" id="heroMeta"></div>
+      <div class="countdown" id="heroCountdown"></div>
     </div>
-    <div class="subject" id="heroSubject">Загрузка…</div>
-    <div class="meta" id="heroMeta"></div>
-    <div class="countdown" id="heroCountdown"></div>
-  </div>
 
-  <div class="daytabs" id="dayTabs"></div>
+    <div class="dayrow">
+      <button type="button" class="wk prev" id="dayPrev" aria-label="Предыдущая неделя"><i></i></button>
+      <glass-tab-bar class="inline days" id="dayBar" no-action height="56" padding="0" active-tint="var(--accent)" inactive-tint="var(--text2)" aria-label="День недели"></glass-tab-bar>
+      <button type="button" class="wk next" id="dayNext" aria-label="Следующая неделя"><i></i></button>
+    </div>
 
-  <div class="card">
-    <div class="daynote" id="dayNote" hidden></div>
-    <div id="dayList"></div>
-  </div>
+    <div class="card">
+      <div class="daynote" id="dayNote" hidden></div>
+      <div id="dayList"></div>
+    </div>
 
-  <div class="calBlock">
-    <button class="calToggle" id="calToggle">
-      <span>
-        <span class="lbl">Другой день</span>
-        <span class="sub" id="calToggleSub">выбрать по календарю</span>
-      </span>
-      <span class="calChev"></span>
-    </button>
-    <div class="calBody" id="calBody">
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <!-- Вкладка «Календарь» -->
+  <section class="tabpanel" id="panel-calendar" aria-label="Календарь" hidden>
+    <div class="pagehead"><h1>Календарь</h1></div>
+    <div class="calBlock">
       <div class="calBodyInner">
         <div class="calNav">
           <button type="button" id="calPrev" aria-label="Предыдущий месяц">‹</button>
@@ -413,22 +350,39 @@
         <div class="calWeekdays"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
         <div class="calGrid" id="calGrid"></div>
         <div class="calHint" id="calHint"></div>
-        <button type="button" class="calToday" id="calTodayBtn">Сегодня</button>
       </div>
     </div>
-  </div>
+  </section>
 
-  <div class="legend" id="legend"></div>
+  <!-- Вкладка «Настройки» -->
+  <section class="tabpanel" id="panel-settings" aria-label="Настройки" hidden>
+    <div class="pagehead"><h1>Настройки</h1></div>
+    <div class="group">
+      <span class="groupLabel">Тема</span>
+      <glass-tab-bar class="inline" id="themeBar" no-action height="48" padding="0" active-tint="var(--accent)" inactive-tint="var(--text2)" aria-label="Тема"></glass-tab-bar>
+    </div>
+    <div class="group">
+      <span class="groupLabel">Данные</span>
+      <div class="card setcard">
+        <div class="setrow"><span>Обновлены</span><span id="dataStamp">—</span></div>
+        <div class="setrow"><span>Проверено</span><span id="checkStamp">—</span></div>
+        <div class="setrow"><span>Сборка</span><span id="buildStamp">—</span></div>
+      </div>
+    </div>
+    <div class="foot">
+      Стабильное расписание от 25.09.2026. Пары с меткой «только числ./знам.» идут через неделю.<br>
+      Расписание редактируется в одном файле — schedule-data.js.
+    </div>
+  </section>
 
-  <div class="foot">
-    Стабильное расписание от 25.09.2026. Пары с меткой «только числ./знам.» идут через неделю.<br>
-    Расписание редактируется в одном файле — schedule-data.js.<br>
-    <span id="dataStamp"></span>
-  </div>
 </div>
+</div>
+
+<glass-tab-bar id="mainBar" fixed scroll-edge padding="16" max-width="552" active-tint="var(--accent)" inactive-tint="var(--text2)" aria-label="Разделы"></glass-tab-bar>
 
 <!-- ?v= — меняй при каждом обновлении schedule-data.js, чтобы телефоны не брали старую копию из кэша -->
 <script src="schedule-data.js?v=2026-12-08-auto2"></script>
+<script src="glass-tabbar.js?v=2026-12-09.1"></script>
 <script>
 (function(){
   "use strict";
@@ -522,14 +476,12 @@
   var CALENDAR_MIN = new Date(2026, 8, 1);
   var CALENDAR_MAX = new Date(2027, 0, 31);
 
-  var state = { weekOverride:"auto", selectedDate:null, calMonth:null, calOpen:false, followToday:true, sub:"1" };
+  var state = { weekOverride:"auto", selectedDate:null, calMonth:null, followToday:true, sub:"1" };
   try { var _s = localStorage.getItem("scheduleSub"); if (_s === "1" || _s === "2") state.sub = _s; } catch(e){}
   function effectiveWeekType(date){ return state.weekOverride === "auto" ? weekType(date) : state.weekOverride; }
   function setWeekOverride(v){
     state.weekOverride = v;
-    Array.prototype.forEach.call(document.querySelectorAll("#weekSeg button"), function(b){
-      b.classList.toggle("active", b.getAttribute("data-w") === v);
-    });
+    if (weekBar) setBarValue(weekBar, v);   // weekBar создаётся ниже; до этого момента переключателя ещё нет
   }
   function mondayKey(d){ return dateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay()+6)%7)); }
   // Единственное место, где меняется выбранный день. Ручной переключатель Числ./Знам. нужен, чтобы
@@ -584,56 +536,29 @@
     // если выбранный тип не совпадает с настоящим для этой даты — честно пишем, что это ручной просмотр
     txt.textContent = (wt === "num" ? "Числительная неделя" : "Знаменательная неделя") + (wt !== weekType(selDate) ? " · вручную" : "");
   }
-  function buildDayTabs(now, selDate){
-    var wrap = document.getElementById("dayTabs");
-    var weekMonIdx = (selDate.getDay()+6)%7;
-    var monday = new Date(selDate.getFullYear(), selDate.getMonth(), selDate.getDate() - weekMonIdx);
-    var mondayKey = dateKey(monday);
-
-    // Пересоздаём кнопки только когда реально сменилась неделя — иначе просто
-    // переключаем классы на тех же узлах, чтобы CSS-переход подсветки работал
-    // (на пересозданных с нуля узлах transition не проигрывается).
-    function weekArrow(dir){
-      var a = document.createElement("button");
-      a.className = "wk " + (dir < 0 ? "prev" : "next");
-      a.setAttribute("aria-label", dir < 0 ? "Предыдущая неделя" : "Следующая неделя");
-      a.innerHTML = "<i></i>";
-      a.addEventListener("click", function(){
-        var d = weekTarget(state.selectedDate, dir);
-        if (!d) return;
-        selectDate(d);
-        renderAll();
-      });
-      return a;
-    }
-    if (wrap.dataset.mondayKey !== mondayKey){
-      wrap.innerHTML = "";
-      wrap.dataset.mondayKey = mondayKey;
-      wrap._days = [];
-      wrap._prev = weekArrow(-1);
-      wrap.appendChild(wrap._prev);
+  var dayBar = document.getElementById("dayBar"), dayPrev = document.getElementById("dayPrev"), dayNext = document.getElementById("dayNext");
+  // число дня — иконка вкладки (сегодняшнее — цветом акцента, без жирности: ничего не «прыгает»)
+  function numIcon(n, today){
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="18.5" text-anchor="middle" font-size="19" font-weight="600" font-family="Inter,-apple-system,BlinkMacSystemFont,sans-serif" fill="currentColor"' + (today ? ' style="fill:var(--accent)"' : '') + '>' + n + '</text></svg>';
+  }
+  function renderDayBar(now, selDate){
+    var idx = (selDate.getDay()+6)%7;
+    var monday = new Date(selDate.getFullYear(), selDate.getMonth(), selDate.getDate() - idx);
+    // вкладки пересобираем, только когда сменилась неделя или сегодняшний день — иначе капсула просто переезжает
+    var sig = dateKey(monday) + "|" + dateKey(now);
+    if (dayBar._sig !== sig){
+      dayBar._sig = sig;
+      var tabs = [];
       for (var i=0;i<6;i++){
-        (function(i){
-          var d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate()+i);
-          var b = document.createElement("button");
-          b.innerHTML = DAY_SHORT[i] + '<span class="n">' + d.getDate() + '</span>';
-          b.addEventListener("click", function(){
-            selectDate(d);
-            renderAll();
-          });
-          wrap.appendChild(b);
-          wrap._days.push({date:d, btn:b});
-        })(i);
+        var d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate()+i);
+        tabs.push({ value:String(i), title:DAY_SHORT[i], icon:numIcon(d.getDate(), sameDate(d, now)), num:d.getDate() });
       }
-      wrap._next = weekArrow(1);
-      wrap.appendChild(wrap._next);
+      setBar(dayBar, tabs);
     }
-    wrap._days.forEach(function(entry){
-      entry.btn.classList.toggle("today", sameDate(entry.date, now));
-      entry.btn.classList.toggle("active", sameDate(entry.date, selDate));
-    });
-    wrap._prev.disabled = !weekTarget(selDate, -1);
-    wrap._next.disabled = !weekTarget(selDate, 1);
+    dayBar.toggleAttribute("no-selection", idx > 5);   // воскресенье: во вкладках только Пн–Сб, выбранной нет
+    if (idx <= 5) setBarValue(dayBar, idx);
+    dayPrev.disabled = !weekTarget(selDate, -1);
+    dayNext.disabled = !weekTarget(selDate, 1);
   }
   // Тот же день соседней недели; у краёв календаря — ближайший допустимый день той недели
   // (например, с пн 07.09 назад — на вт 01.09). null — если соседняя неделя целиком вне диапазона.
@@ -991,10 +916,8 @@
         if (!disabled){
           btn.addEventListener("click", function(){
             selectDate(d);
-            state.calOpen = false;
-            document.getElementById("calBody").classList.remove("open");
-            document.getElementById("calToggle").classList.remove("open");
-            renderAll();
+            scrollMem.schedule = 0;   // выбрали день — показываем расписание с начала
+            showTab("schedule");
           });
         } else {
           btn.disabled = true;
@@ -1005,8 +928,7 @@
 
     prevBtn.disabled = (m.getFullYear() === CALENDAR_MIN.getFullYear() && m.getMonth() === CALENDAR_MIN.getMonth());
     nextBtn.disabled = (m.getFullYear() === CALENDAR_MAX.getFullYear() && m.getMonth() === CALENDAR_MAX.getMonth());
-    hint.textContent = "Точками отмечены дни с разовыми событиями. Официальный календарь недель подтверждён по " +
-      MONTHS_RU[CALENDAR_MAX.getMonth()] + " " + CALENDAR_MAX.getFullYear() + " — дальше пока не проверено.";
+    hint.textContent = "Точкой отмечены дни с объявлениями и заменами.";
   }
 
   // Ближайшие объявления (сегодня и следующие 6 дней) — видны сразу, без выбора дня.
@@ -1046,170 +968,178 @@
     var selDate = state.selectedDate;
 
     renderClock(now);
-    renderWeekPill(selDate);
-    buildDayTabs(now, selDate);
-    renderHero(now);
-    renderDayList(now, selDate);
-    renderLegend(selDate);
-    renderAnnStrip(now);
-
-    var toggleSub = document.getElementById("calToggleSub");
-    toggleSub.textContent = sameDate(selDate, now) ? "выбрать по календарю" :
-      "показан " + selDate.toLocaleDateString("ru-RU",{day:"numeric",month:"long"}) + " — открыть, чтобы сменить";
-    if (state.calOpen) renderCalendar(now);
+    renderMainBar(now);
+    if (currentTab === "schedule"){
+      renderWeekPill(selDate);
+      renderDayBar(now, selDate);
+      renderHero(now);
+      renderDayList(now, selDate);
+      renderLegend(selDate);
+      renderAnnStrip(now);
+    }
+    if (currentTab === "calendar") renderCalendar(now);
   }
 
-  document.getElementById("weekSeg").addEventListener("click", function(e){
-    var btn = e.target.closest("button");
-    if (!btn) return;
-    setWeekOverride(btn.getAttribute("data-w"));
-    renderAll();
-  });
+  // ---- Glass Tab Bar (glass-tabbar.js): нижнее меню и все переключатели ----
+  var BUILD = "2026-12-09.1";   // новый номер при каждой выкладке
 
-  var subSeg = document.getElementById("subSeg");
-  function syncSub(){
-    Array.prototype.forEach.call(subSeg.querySelectorAll("button"), function(b){
-      var on = b.getAttribute("data-s") === state.sub;
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-checked", on ? "true" : "false");
+  // Если компонент не загрузился (нет сети, очень старый браузер) — те же вкладки обычными кнопками.
+  var GLASS = !!(window.customElements && customElements.get("glass-tab-bar"));
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  function fbSync(bar){
+    var v = bar.getAttribute("value");
+    Array.prototype.forEach.call(bar.querySelectorAll("button[data-v]"), function(b){ b.classList.toggle("on", b.getAttribute("data-v") === v); });
+    var act = bar.querySelector("button.act"), cur = (bar._tabs0 || []).filter(function(t){ return t.value === v; })[0];
+    if (act && cur) act.textContent = cur.fbAction || "";
+  }
+  function fbRender(bar, tabs){
+    bar.textContent = "";
+    tabs.forEach(function(t, i){
+      var b = document.createElement("button");
+      b.type = "button"; b.setAttribute("data-v", t.value);
+      b.innerHTML = "<span>" + esc(t.title) + "</span>" + (t.num ? "<b>" + t.num + "</b>" : "");
+      b.addEventListener("click", function(){
+        var changed = bar.getAttribute("value") !== t.value;
+        bar.setAttribute("value", t.value); fbSync(bar);
+        bar.dispatchEvent(new CustomEvent(changed ? "change" : "reselect", { detail:{ value:t.value, index:i, tab:t }, bubbles:true }));
+      });
+      bar.appendChild(b);
     });
+    if (!bar.hasAttribute("no-action")){
+      var a = document.createElement("button");
+      a.type = "button"; a.className = "act";
+      a.addEventListener("click", function(){ bar.dispatchEvent(new CustomEvent("action", { detail:{ value:bar.getAttribute("value") }, bubbles:true })); });
+      bar.appendChild(a);
+    }
+    fbSync(bar);
   }
-  syncSub();
-  subSeg.addEventListener("click", function(e){
-    var btn = e.target.closest("button");
-    if (!btn) return;
-    state.sub = btn.getAttribute("data-s");
+  function setBar(bar, tabs){ bar._tabs0 = tabs; bar.tabs = tabs; if (!GLASS) fbRender(bar, tabs); }
+  function setBarValue(bar, v){
+    v = String(v);
+    if (bar.getAttribute("value") !== v) bar.setAttribute("value", v);   // программно: капсула переезжает, событие change не приходит
+    if (!GLASS) fbSync(bar);
+  }
+  function pickBar(id, tabs){ var b = document.getElementById(id); setBar(b, tabs); return b; }
+
+  // неделя: Авто / Знаменатель / Числитель
+  var weekBar = pickBar("weekBar", [
+    { value:"auto",  title:"Авто" },
+    { value:"denom", title:"Знаменатель" },
+    { value:"num",   title:"Числитель" }
+  ]);
+  setBarValue(weekBar, state.weekOverride);
+  weekBar.addEventListener("change", function(e){ setWeekOverride(e.detail.value); renderAll(); });
+
+  // подгруппа
+  var subBar = pickBar("subBar", [
+    { value:"1", title:"1 подгруппа" },
+    { value:"2", title:"2 подгруппа" }
+  ]);
+  setBarValue(subBar, state.sub);
+  subBar.addEventListener("change", function(e){
+    state.sub = e.detail.value;
     try { localStorage.setItem("scheduleSub", state.sub); } catch(err){}
-    syncSub();
     renderAll();
   });
 
-  var themeSeg = document.getElementById("themeSeg");
-  (function initThemeButtons(){
-    var saved = "";
-    try { saved = localStorage.getItem('scheduleTheme') || ""; } catch(e){}
-    Array.prototype.forEach.call(themeSeg.querySelectorAll("button"), function(b){
-      b.classList.toggle("active", b.getAttribute("data-t") === saved);
-    });
-  })();
-  themeSeg.addEventListener("click", function(e){
-    var btn = e.target.closest("button");
-    if (!btn) return;
-    Array.prototype.forEach.call(this.querySelectorAll("button"), function(b){ b.classList.remove("active"); });
-    btn.classList.add("active");
-    var t = btn.getAttribute("data-t");
+  // тема (вкладка «Настройки»)
+  var themeBar = pickBar("themeBar", [
+    { value:"system", title:"Система" },
+    { value:"light",  title:"Светлая" },
+    { value:"dark",   title:"Тёмная" },
+    { value:"paper",  title:"Бумага" }
+  ]);
+  var savedTheme = "";
+  try { savedTheme = localStorage.getItem("scheduleTheme") || ""; } catch(e){}
+  setBarValue(themeBar, savedTheme || "system");
+  themeBar.addEventListener("change", function(e){
+    var t = e.detail.value === "system" ? "" : e.detail.value;
     if (t) document.documentElement.setAttribute("data-theme", t);
     else document.documentElement.removeAttribute("data-theme");
-    try { localStorage.setItem('scheduleTheme', t); } catch(e){}
+    try { localStorage.setItem("scheduleTheme", t); } catch(err){}
   });
 
-  // ---- «Жидкое стекло» у переключателей (темы, неделя, дни) ----
-  // Капля-подсветка живёт под кнопками и следит за классом .active через MutationObserver,
-  // поэтому остальной код ничего о ней не знает.
-  (function liquidGlass(){
-    var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var groups = [document.getElementById("themeSeg"), document.getElementById("subSeg"), document.getElementById("weekSeg"), document.getElementById("dayTabs")];
-
-    function geom(b){ return { l: b.offsetLeft, t: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }; }
-    function place(th, g){
-      th.style.left = g.l + "px"; th.style.top = g.t + "px";
-      th.style.width = g.w + "px"; th.style.height = g.h + "px";
-    }
-    function update(group, snap){
-      var th = group._thumb;
-      if (th.parentNode !== group) group.insertBefore(th, group.firstChild);   // дни пересоздаются при смене недели
-      var btn = group.querySelector("button.active:not(.wk)");
-      if (!btn){ th.style.opacity = "0"; group._last = null; return; }
-      th.style.opacity = "";
-      var to = geom(btn), from = group._last, same = btn === group._lastBtn;
-      group._last = to; group._lastBtn = btn;
-      if (snap || still || !from || same || !th.animate){
-        place(th, to);
-        if (!group._gliding) land(group, btn);   // наши же смены классов в полёте сюда тоже приходят
-        return;
-      }
-      // перетекание: передний край убегает вперёд, задний догоняет; при посадке — сплющивание и дрожь
-      var dir = to.l > from.l ? 1 : -1, dist = Math.abs(to.l - from.l);
-      var lead = Math.min(dist * 0.35, 40), fR = from.l + from.w, tR = to.l + to.w;
-      function kf(l, w, sx, sy, off){ return { left: l + "px", width: w + "px", top: to.t + "px", height: to.h + "px", transform: "scale(" + sx + "," + sy + ")", offset: off, easing: "cubic-bezier(.35,0,.35,1)" }; }
-      var midL = dir > 0 ? from.l + (to.l - from.l) * 0.35 : to.l - lead * 0.2;
-      var midR = dir > 0 ? tR + lead * 0.2 : fR + (tR - fR) * 0.35;
-      th.getAnimations && th.getAnimations().forEach(function(a){ if (a.id === "glide") a.cancel(); });
-      var anim = th.animate([
-        kf(from.l, from.w, 1, 1, 0),
-        kf(midL, Math.max(midR - midL, to.w), 1, 0.84, 0.42),            // растянулась в полёте
-        kf(to.l - to.w * 0.05 + dir * 2, to.w * 1.1, 1, 0.9, 0.66),        // шлёпнулась — шире и ниже
-        kf(to.l + to.w * 0.02, to.w * 0.96, 1, 1.05, 0.82),                // отскок
-        kf(to.l, to.w, 1, 1, 1)
-      ], { duration: 600, easing: "linear" });
-      anim.id = "glide";
-      group._gliding = true;
-      Array.prototype.forEach.call(group.querySelectorAll("button.lit"), function(b){ b.classList.remove("lit"); });
-      if (group.id === "dayTabs") th.classList.add("flying");
-      anim.onfinish = function(){ group._gliding = false; land(group, btn); };
-      anim.oncancel = function(){ if (group._lastBtn === btn) group._gliding = false; };
-      place(th, to);
-      // страховка: если кадры тормозят (фоновая вкладка, экономия энергии) и анимация не долетела —
-      // обрываем её и сажаем каплю сразу, чтобы выбранная кнопка всегда выглядела выбранной
-      setTimeout(function(){
-        if (!group._gliding || group._lastBtn !== btn) return;
-        try { anim.cancel(); } catch(e){}
-        group._gliding = false;
-        land(group, btn);
-      }, 900);
-    }
-    // посадка: капля уходит под кнопку, текст кнопки становится «на капле»
-    function land(group, btn){
-      group._thumb.classList.remove("flying");
-      Array.prototype.forEach.call(group.querySelectorAll("button.lit"), function(b){ if (b !== btn) b.classList.remove("lit"); });
-      btn.classList.add("lit");
-    }
-    groups.forEach(function(group){
-      if (!group) return;
-      group.classList.add("glassy");
-      var th = document.createElement("span");
-      th.className = "gthumb";
-      th.setAttribute("aria-hidden", "true");
-      group._thumb = th;
-      group.insertBefore(th, group.firstChild);
-      update(group, true);
-      var pending = false;
-      new MutationObserver(function(){
-        if (pending) return;
-        pending = true;
-        // rAF — чтобы обновиться в кадре; таймер — запасной путь, если rAF стоит (капля не должна отставать от кнопки)
-        var done = false;
-        function run(){ if (done) return; done = true; pending = false; update(group, false); }
-        requestAnimationFrame(run);
-        setTimeout(run, 120);
-      }).observe(group, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
-      // линза: пока палец/кнопка мыши на группе — капля раздувается в прозрачное стекло
-      if (!still){
-        group.addEventListener("pointerdown", function(e){
-          var b = e.target.closest("button");
-          if (b && !b.classList.contains("wk") && !b.disabled) th.classList.add("lens");
-        });
-        ["pointerup", "pointercancel", "pointerleave"].forEach(function(ev){
-          group.addEventListener(ev, function(){ th.classList.remove("lens"); });
-        });
-      }
+  // дни недели
+  dayBar.addEventListener("change", function(e){
+    var cur = state.selectedDate, idx = (cur.getDay()+6)%7;
+    selectDate(new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() - idx + (+e.detail.value)));
+    renderAll();
+  });
+  [[dayPrev, -1], [dayNext, 1]].forEach(function(p){
+    p[0].addEventListener("click", function(){
+      var d = weekTarget(state.selectedDate, p[1]);
+      if (!d) return;
+      selectDate(d);
+      renderAll();
     });
-    function resnap(){ groups.forEach(function(g){ if (g){ g._last = null; update(g, true); } }); }
-    window.addEventListener("resize", resnap);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(resnap);
-  })();
-
-  var calToggleBtn = document.getElementById("calToggle");
-  var calBody = document.getElementById("calBody");
-  calToggleBtn.addEventListener("click", function(){
-    state.calOpen = !state.calOpen;
-    calBody.classList.toggle("open", state.calOpen);
-    calToggleBtn.classList.toggle("open", state.calOpen);
-    if (state.calOpen){
-      state.calMonth = new Date(state.selectedDate.getFullYear(), state.selectedDate.getMonth(), 1);
-      renderCalendar(new Date());
-    }
   });
+
+  // иконки (24×24, по мотивам SF Symbols; filled — активная вкладка, line — неактивная)
+  var SO = '<svg viewBox="0 0 24 24" aria-hidden="true">', SC = '</svg>';
+  var IC = {
+    schedLine: SO + '<rect x="4" y="3.5" width="16" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 9h8M8 12.5h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' + SC,
+    schedFill: SO + '<path fill="currentColor" fill-rule="evenodd" d="M8 3h8a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5Zm0 5.2a.8.8 0 0 0 0 1.6h8a.8.8 0 0 0 0-1.6H8Zm0 3.5a.8.8 0 0 0 0 1.6h8a.8.8 0 0 0 0-1.6H8Zm0 3.5a.8.8 0 0 0 0 1.6h5a.8.8 0 0 0 0-1.6H8Z"/>' + SC,
+    calLine: SO + '<rect x="3.5" y="4.5" width="17" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 9.5h17M8 2.8v3.2M16 2.8v3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="14" r="1.1" fill="currentColor"/><circle cx="12" cy="14" r="1.1" fill="currentColor"/><circle cx="16" cy="14" r="1.1" fill="currentColor"/><circle cx="8" cy="17.3" r="1.1" fill="currentColor"/><circle cx="12" cy="17.3" r="1.1" fill="currentColor"/>' + SC,
+    calFill: SO + '<path fill="currentColor" fill-rule="evenodd" d="M7.5 4.5h9A4.5 4.5 0 0 1 21 9v7.5a4.5 4.5 0 0 1-4.5 4.5h-9A4.5 4.5 0 0 1 3 16.5V9a4.5 4.5 0 0 1 4.5-4.5Zm.5 8.1a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2Zm4 0a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2Zm4 0a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2ZM8 16a1.1 1.1 0 1 0 0 2.2A1.1 1.1 0 0 0 8 16Zm4 0a1.1 1.1 0 1 0 0 2.2A1.1 1.1 0 0 0 12 16Z"/><path d="M8 2.8v3.2M16 2.8v3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' + SC,
+    refresh: SO + '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M19.8 4.2v4.6h-4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' + SC
+  };
+  // кнопка «К сегодня»: календарик с числом сегодняшнего дня, как значок «Календаря» в iOS
+  function todayIcon(n){
+    return SO + '<rect x="3.5" y="4" width="17" height="16.5" rx="4.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 9h17" fill="none" stroke="currentColor" stroke-width="1.7"/><text x="12" y="17.6" text-anchor="middle" font-size="8.6" font-weight="700" font-family="Inter,-apple-system,BlinkMacSystemFont,sans-serif" fill="currentColor">' + n + '</text>' + SC;
+  }
+
+  // нижнее меню: Расписание / Календарь / Настройки; кнопка справа зависит от вкладки
+  var mainBar = document.getElementById("mainBar");
+  var currentTab = "schedule", scrollMem = { schedule:0, calendar:0, settings:0 }, swapNow = null;
+  function renderMainBar(now){
+    var key = dateKey(now);
+    if (mainBar._sig === key) return;   // число в кнопке меняется раз в сутки
+    mainBar._sig = key;
+    var ti = todayIcon(now.getDate());
+    setBar(mainBar, [
+      { value:"schedule", title:"Расписание", icon:IC.schedFill, outlineIcon:IC.schedLine, actionIcon:ti, actionLabel:"К сегодняшнему дню", fbAction:"Сегодня" },
+      { value:"calendar", title:"Календарь",  icon:IC.calFill,   outlineIcon:IC.calLine,   actionIcon:ti, actionLabel:"К сегодняшнему дню", fbAction:"Сегодня" },
+      { value:"settings", title:"Настройки",  icon:"gearshape",                              actionIcon:IC.refresh, actionLabel:"Обновить данные", fbAction:"Обновить" }
+    ]);
+    setBarValue(mainBar, currentTab);
+  }
+  // Переход между вкладками: старая гаснет за 120 мс, новая появляется с кривой iOS; у каждой вкладки своя прокрутка.
+  function showTab(name){
+    var to = document.getElementById("panel-" + name);
+    if (!to || name === currentTab){ setBarValue(mainBar, currentTab); return; }
+    if (swapNow) swapNow();   // быстрый второй тап: прошлый переход заканчиваем сразу
+    scrollMem[currentTab] = window.scrollY;
+    var from = document.getElementById("panel-" + currentTab);
+    currentTab = name;
+    setBarValue(mainBar, name);
+    var done = false;
+    var out = (!reduceMotion && from.animate) ? from.animate([{ opacity:1 }, { opacity:0 }], { duration:120, easing:"ease-out", fill:"forwards" }) : null;
+    var fin = function(){
+      if (done) return;
+      done = true;
+      if (swapNow === fin) swapNow = null;
+      if (out) out.cancel();
+      from.hidden = true; to.hidden = false;
+      if (name === "calendar") state.calMonth = new Date(state.selectedDate.getFullYear(), state.selectedDate.getMonth(), 1);
+      renderAll();
+      window.scrollTo(0, scrollMem[name] || 0);
+      if (!reduceMotion){ to.classList.remove("in"); void to.offsetWidth; to.classList.add("in"); }
+    };
+    swapNow = fin;
+    if (out){ out.onfinish = fin; setTimeout(fin, 220); } else fin();
+  }
+  mainBar.addEventListener("change", function(e){ showTab(e.detail.value); });
+  mainBar.addEventListener("reselect", function(){ window.scrollTo({ top:0, behavior: reduceMotion ? "auto" : "smooth" }); });
+  mainBar.addEventListener("action", function(e){
+    var v = e.detail.value;
+    if (v === "settings"){ if (checkStamp) checkStamp.textContent = "…"; refreshSchedule(true); return; }
+    selectDate(atMidnight(new Date()), true);
+    renderAll();
+    if (v === "calendar"){ state.calMonth = new Date(state.selectedDate.getFullYear(), state.selectedDate.getMonth(), 1); renderCalendar(new Date()); }
+    else window.scrollTo({ top:0, behavior: reduceMotion ? "auto" : "smooth" });
+  });
+
+
   function navMonth(dir){
     // защита от быстрого двойного клика: не уходим за пределы календаря
     var target = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth()+dir, 1);
@@ -1237,21 +1167,19 @@
   }
   document.getElementById("calPrev").addEventListener("click", function(){ navMonth(-1); });
   document.getElementById("calNext").addEventListener("click", function(){ navMonth(1); });
-  document.getElementById("calTodayBtn").addEventListener("click", function(){
-    selectDate(atMidnight(new Date()), true);
-    state.calOpen = false;
-    calBody.classList.remove("open");
-    calToggleBtn.classList.remove("open");
-    renderAll();
-  });
 
-  var dataStamp = document.getElementById("dataStamp");
-  if (dataStamp && typeof DATA_UPDATED !== "undefined") dataStamp.textContent = "Данные обновлены " + DATA_UPDATED.split("-").reverse().join(".");
+  var dataStamp = document.getElementById("dataStamp"), checkStamp = document.getElementById("checkStamp"), buildStamp = document.getElementById("buildStamp");
+  function setDataStamp(){ if (dataStamp && typeof DATA_UPDATED !== "undefined") dataStamp.textContent = DATA_UPDATED.split("-").reverse().join("."); }
+  function setCheckStamp(ok){ var n = new Date(); if (checkStamp) checkStamp.textContent = ok ? pad(n.getHours()) + ":" + pad(n.getMinutes()) : "нет связи"; }
+  setDataStamp();
+  if (buildStamp) buildStamp.textContent = BUILD;
 
   // Проверяем данные независимо от кэша HTML, не сбрасывая выбранный день.
+  // manual — по кнопке «Обновить данные» в настройках: работает и при скрытой вкладке, и отвечает на экране.
   var refreshBusy = false;
-  function refreshSchedule(){
-    if (refreshBusy || document.hidden || !navigator.onLine) return;
+  function refreshSchedule(manual){
+    if (refreshBusy) return;
+    if (!manual && (document.hidden || !navigator.onLine)) return;
     refreshBusy = true;
     var script = document.createElement("script");
     script.src = "schedule-data.js?fresh=" + Date.now();
@@ -1264,20 +1192,20 @@
         var parts = WEEK_ANCHOR.split("-").map(Number);
         ANCHOR = Date.UTC(parts[0], parts[1]-1, parts[2]);
       }
-      if (dataStamp && typeof DATA_UPDATED !== "undefined")
-        dataStamp.textContent = "Данные обновлены " + DATA_UPDATED.split("-").reverse().join(".");
+      setDataStamp();
+      setCheckStamp(true);
       finish();
       renderAll();
     };
-    script.onerror = finish;
+    script.onerror = function(){ if (manual) setCheckStamp(false); finish(); };
     document.head.appendChild(script);
   }
   renderAll();
   refreshSchedule();
-  setInterval(refreshSchedule, 60000);
+  setInterval(function(){ refreshSchedule(); }, 60000);
   document.addEventListener("visibilitychange", function(){ if (!document.hidden) refreshSchedule(); });
-  window.addEventListener("pageshow", refreshSchedule);
-  window.addEventListener("online", refreshSchedule);
+  window.addEventListener("pageshow", function(){ refreshSchedule(); });
+  window.addEventListener("online", function(){ refreshSchedule(); });
   setInterval(renderAll, 15000);
   // вкладка вернулась из фона (телефоны замораживают таймеры) или страница восстановлена из кэша — обновляем сразу
   document.addEventListener("visibilitychange", function(){ if (!document.hidden) renderAll(); });
