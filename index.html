@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="build" content="2026-12-09.2"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>25-ПРО-1 Расписание</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -381,8 +381,8 @@
 <glass-tab-bar id="mainBar" fixed scroll-edge padding="16" max-width="552" active-tint="var(--accent)" inactive-tint="var(--text2)" aria-label="Разделы"></glass-tab-bar>
 
 <!-- ?v= — меняй при каждом обновлении schedule-data.js, чтобы телефоны не брали старую копию из кэша -->
-<script src="schedule-data.js?v=2026-12-08-auto2"></script>
-<script src="glass-tabbar.js?v=2026-12-09.1"></script>
+<script src="schedule-data.js?v=2026-12-09-glass"></script>
+<script src="glass-tabbar.js?v=2026-12-09.2"></script>
 <script>
 (function(){
   "use strict";
@@ -981,7 +981,9 @@
   }
 
   // ---- Glass Tab Bar (glass-tabbar.js): нижнее меню и все переключатели ----
-  var BUILD = "2026-12-09.1";   // новый номер при каждой выкладке
+  // Номер сборки — в <meta name="build"> в самом начале файла. МЕНЯТЬ ПРИ КАЖДОЙ ВЫКЛАДКЕ: по нему уже открытые и установленные
+  // на рабочий стол копии узнают, что вышла новая версия, и сами перезагружаются (см. checkUpdate ниже).
+  var BUILD = (document.querySelector('meta[name="build"]') || {}).content || "";
 
   // Если компонент не загрузился (нет сети, очень старый браузер) — те же вкладки обычными кнопками.
   var GLASS = !!(window.customElements && customElements.get("glass-tab-bar"));
@@ -1207,6 +1209,44 @@
   window.addEventListener("pageshow", function(){ refreshSchedule(); });
   window.addEventListener("online", function(){ refreshSchedule(); });
   setInterval(renderAll, 15000);
+
+  // ---- Самообновление интерфейса ----
+  // Приложение, добавленное на рабочий стол, живёт в фоне и открывается БЕЗ перезагрузки страницы, поэтому само новую версию index.html
+  // не получит. Раз в 5 минут и при каждом возвращении в приложение читаем начало index.html (2 КБ, мимо кэша) и сверяем номер сборки.
+  // Другой номер — перезагружаемся на свежую страницу (адрес с ?v=, чтобы кэш не подсунул старую). Тема и подгруппа лежат
+  // в localStorage и сохраняются; вкладку запоминаем на время перезагрузки.
+  var updTimer = 0, updBusy = false, touching = false;
+  document.addEventListener("pointerdown", function(){ touching = true; }, true);
+  ["pointerup", "pointercancel"].forEach(function(ev){ document.addEventListener(ev, function(){ touching = false; }, true); });
+  function applyUpdate(latest){
+    if (touching){ clearTimeout(updTimer); updTimer = setTimeout(function(){ applyUpdate(latest); }, 1500); return; }   // не перебиваем нажатие
+    try { sessionStorage.setItem("scheduleTabAfterUpdate", currentTab); } catch(e){}
+    location.replace(location.pathname + "?v=" + encodeURIComponent(latest));
+  }
+  function checkUpdate(){
+    if (updBusy || document.hidden || !BUILD || !window.fetch) return;
+    updBusy = true;
+    fetch("index.html?_=" + Date.now(), { cache:"no-store", headers:{ Range:"bytes=0-1999" } })
+      .then(function(r){ return r.text(); })
+      .then(function(t){
+        var m = /<meta name="build" content="([^"]+)"/.exec(t), latest = m && m[1];
+        if (!latest || latest === BUILD) return;
+        // на одну версию — одна попытка за сеанс: если кэш всё же отдал старое, не уходим в цикл перезагрузок
+        try { if (sessionStorage.getItem("scheduleUpdTry") === latest) return; sessionStorage.setItem("scheduleUpdTry", latest); } catch(e){ return; }
+        applyUpdate(latest);
+      })
+      .catch(function(){})
+      .then(function(){ updBusy = false; });
+  }
+  try {   // после обновления возвращаем на ту вкладку, где человек был
+    var backTab = sessionStorage.getItem("scheduleTabAfterUpdate");
+    if (backTab){ sessionStorage.removeItem("scheduleTabAfterUpdate"); if (backTab === "calendar" || backTab === "settings") showTab(backTab); }
+  } catch(e){}
+  setTimeout(checkUpdate, 3000);
+  setInterval(checkUpdate, 300000);
+  document.addEventListener("visibilitychange", function(){ if (!document.hidden) checkUpdate(); });
+  window.addEventListener("pageshow", function(){ checkUpdate(); });
+  window.addEventListener("online", function(){ checkUpdate(); });
   // вкладка вернулась из фона (телефоны замораживают таймеры) или страница восстановлена из кэша — обновляем сразу
   document.addEventListener("visibilitychange", function(){ if (!document.hidden) renderAll(); });
   window.addEventListener("pageshow", function(e){ if (e.persisted) renderAll(); });
