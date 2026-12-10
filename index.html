@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="build" content="2026-12-10.1"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="build" content="2026-12-10.2"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>25-ПРО-1 Расписание</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -27,7 +27,7 @@
     --fs-c:12.5px; --fw-c:440; --ls-c:0.02em;         /* подписи, преподаватель/аудитория */
     --fs-eyebrow:11px; --fw-eyebrow:520; --ls-eyebrow:0.13em; /* однословные статусы КАПСОМ */
 
-    --t-fast:130ms; --t-med:220ms; --t-slow:340ms; --ease:cubic-bezier(.4,0,.2,1); --ease-out:cubic-bezier(.16,1,.3,1);
+    --t-fast:180ms; --t-med:300ms; --t-slow:440ms; --ease:cubic-bezier(.4,0,.2,1); --ease-out:cubic-bezier(.16,1,.3,1); --ease-ios:cubic-bezier(.32,.72,0,1);
   }
   @media (prefers-reduced-motion: reduce){
     *, *::before, *::after{ transition-duration:0.001ms !important; animation-duration:0.001ms !important; scroll-behavior:auto !important; }
@@ -114,7 +114,7 @@
     display:inline-flex; align-items:center; gap:6px;
     padding:6px 12px; border-radius:100px;
     font-size:var(--fs-c); font-weight:600; letter-spacing:0.01em;
-    background:var(--card); backdrop-filter:var(--blur); -webkit-backdrop-filter:var(--blur);
+    background:var(--card);
     border:1px solid var(--sep);
   }
   .pill.num{color:#5E5CE6;}
@@ -125,7 +125,7 @@
 
 
   .hero{
-    background:var(--card); backdrop-filter:var(--blur); -webkit-backdrop-filter:var(--blur);
+    background:var(--card);
     border:1px solid var(--sep); border-radius:22px; padding:20px; box-shadow:var(--shadow);
     display:flex; flex-direction:column; gap:14px;
   }
@@ -175,7 +175,7 @@
   .annStrip .go{margin-left:auto; flex:none; opacity:0.7;}
 
   .card{
-    background:var(--card); backdrop-filter:var(--blur); -webkit-backdrop-filter:var(--blur);
+    background:var(--card);
     border:1px solid var(--sep); border-radius:20px; overflow:hidden; box-shadow:var(--shadow);
   }
   .daynote{padding:12px 16px; font-size:var(--fs-c); font-weight:var(--fw-c); letter-spacing:var(--ls-c); color:var(--warn); background:var(--warn-bg); border-bottom:1px solid var(--sep); display:flex; gap:8px; align-items:baseline;}
@@ -210,7 +210,7 @@
 
   .foot{text-align:center; font-size:11px; font-weight:var(--fw-c); letter-spacing:0.02em; color:var(--text3); line-height:1.7; padding:4px 8px 0;}
 
-  .calBlock{background:var(--card); backdrop-filter:var(--blur); -webkit-backdrop-filter:var(--blur); border:1px solid var(--sep); border-radius:20px; box-shadow:var(--shadow); overflow:hidden;}
+  .calBlock{background:var(--card); border:1px solid var(--sep); border-radius:20px; box-shadow:var(--shadow); overflow:hidden;}
   .calBodyInner{ padding:4px 16px 16px; }
   .calNav{display:flex; align-items:center; justify-content:space-between; padding:12px 2px 10px;}
   .calNav button{
@@ -242,8 +242,8 @@
   :root[data-theme="dark"]{color-scheme:dark;}
 
   .tabpanel{display:flex; flex-direction:column; gap:16px;}
-  .tabpanel.in{animation:tabIn .32s cubic-bezier(.32,.72,0,1) both;}
-  @keyframes tabIn{from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:none;}}
+  .tabpanel.in{animation:tabIn .44s var(--ease-ios) both;}
+  @keyframes tabIn{from{opacity:0; transform:translateY(12px);} to{opacity:1; transform:none;}}
   .pagehead h1{margin:0; font-size:var(--fs-l); font-weight:var(--fw-l); letter-spacing:var(--ls-l); line-height:1.05;}
   .group{display:flex; flex-direction:column; gap:8px;}
   .groupLabel{font-size:var(--fs-eyebrow); font-weight:var(--fw-eyebrow); letter-spacing:var(--ls-eyebrow); text-transform:uppercase; color:var(--text2); padding-left:4px;}
@@ -538,17 +538,20 @@
     return !!(found && found.split);
   }
 
+  function setText(el, v){ if (el._t !== v){ el._t = v; el.textContent = v; } }
+  function setHTML(el, v){ if (el._h !== v){ el._h = v; el.innerHTML = v; } }
+  function setCls(el, v){ if (el._c !== v){ el._c = v; el.className = v; } }
   function renderClock(now){
-    document.getElementById("clockTime").textContent = pad(now.getHours())+":"+pad(now.getMinutes());
-    document.getElementById("clockDate").textContent = now.toLocaleDateString("ru-RU",{weekday:"short",day:"numeric",month:"short"});
+    setText(document.getElementById("clockTime"), pad(now.getHours())+":"+pad(now.getMinutes()));
+    setText(document.getElementById("clockDate"), now.toLocaleDateString("ru-RU",{weekday:"short",day:"numeric",month:"short"}));
   }
   function renderWeekPill(selDate){
     var wt = effectiveWeekType(selDate);
     var pill = document.getElementById("weekPill");
     var txt = document.getElementById("weekPillText");
-    pill.className = "pill " + wt;
+    setCls(pill, "pill " + wt);
     // если выбранный тип не совпадает с настоящим для этой даты — честно пишем, что это ручной просмотр
-    txt.textContent = (wt === "num" ? "Числительная неделя" : "Знаменательная неделя") + (wt !== weekType(selDate) ? " · вручную" : "");
+    setText(txt, (wt === "num" ? "Числительная неделя" : "Знаменательная неделя") + (wt !== weekType(selDate) ? " · вручную" : ""));
   }
   var dayBar = document.getElementById("dayBar"), dayPrev = document.getElementById("dayPrev"), dayNext = document.getElementById("dayNext");
   // Цифры для иконок вкладок. Компонент рисует иконки в WebGL-текстуру и разбирает только контуры (path, rect, circle…),
@@ -622,15 +625,12 @@
         for (var i=0;i<keys.length;i++){ if (c.name.indexOf(keys[i]) === 0){ used[keys[i]] = true; break; } }
       });
     });
-    var wrap = document.getElementById("legend");
-    wrap.innerHTML = "";
+    var wrap = document.getElementById("legend"), html = "";
     keys.forEach(function(k){
       if (!used[k]) return;
-      var li = document.createElement("span");
-      li.className = "li";
-      li.innerHTML = '<span class="sw" style="background:'+COLORS[k]+'"></span>'+(SHORT[k] || k);
-      wrap.appendChild(li);
+      html += '<span class="li"><span class="sw" style="background:'+COLORS[k]+'"></span>'+(SHORT[k] || k)+'</span>';
     });
+    if (wrap._sig !== html){ wrap._sig = html; wrap.innerHTML = html; }
   }
 
   function findCurrentAndNext(now){
@@ -710,11 +710,11 @@
 
     function apply(){
       hero.classList.toggle("event", v.event);
-      labelEl.textContent = v.label;
-      statusEl.textContent = v.status; statusEl.className = v.statusClass;
-      subjectEl.textContent = v.subject;
-      metaEl.innerHTML = v.metaHTML;
-      countdownEl.innerHTML = v.countdownHTML;
+      setText(labelEl, v.label);
+      setText(statusEl, v.status); setCls(statusEl, v.statusClass);
+      setText(subjectEl, v.subject);
+      setHTML(metaEl, v.metaHTML);
+      setHTML(countdownEl, v.countdownHTML);
     }
 
     // Плавно перекрещиваем содержимое, только когда сменился реальный предмет/
@@ -725,27 +725,79 @@
     if (hero.dataset.sig === sig){ apply(); return; }
     hero.dataset.sig = sig;
     var fadeEls = [labelEl, statusEl, subjectEl, metaEl, countdownEl];
-    fadeEls.forEach(function(el){ el.style.transition = "opacity 130ms ease"; el.style.opacity = "0"; });
-    setTimeout(function(){
+    if (reduceMotion || !labelEl.animate){ apply(); return; }
+    var outs = fadeEls.map(function(el){ return el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-in", fill: "forwards" }); });
+    outs[0].onfinish = function(){
       apply();
-      fadeEls.forEach(function(el){ el.style.opacity = "1"; });
-    }, 130);
+      fadeEls.forEach(function(el, i){
+        el.animate([{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "translateY(0)" }], { duration: 380, easing: IOS });
+        outs[i].cancel();
+      });
+    };
   }
 
-  function renderDayList(now, selDate){
+  // ---- Переход содержимого дня (список пар) ----
+  // Сменили день, неделю или подгруппу — старый список уходит (150 мс), новый выезжает по кривой iOS (420 мс), а карточка
+  // плавно меняет высоту. Вперёд по времени новое приходит справа, назад — слева; без направления — просто растворение.
+  // Перерисовка по таймеру (раз в 15 с) ничего не трогает, если содержимое то же: раньше список пересобирался каждый раз.
+  var IOS = "cubic-bezier(.32,.72,0,1)";
+  var listSwap = { phase: null, anims: [], pending: null };
+  function setDayNote(html){
+    var el = document.getElementById("dayNote");
+    if (html == null){ el.hidden = true; } else { el.hidden = false; el.innerHTML = html; }
+  }
+  function putDayList(list, box, noteHTML){
+    setDayNote(noteHTML);
+    list.replaceChildren.apply(list, Array.prototype.slice.call(box.childNodes));
+  }
+  function cancelListSwap(){
+    listSwap.anims.forEach(function(a){ try { a.cancel(); } catch(e){} });
+    listSwap.anims = []; listSwap.phase = null; listSwap.pending = null;
+  }
+  function commitDayList(box, noteHTML, opts){
+    var list = document.getElementById("dayList"), card = list.parentNode;
+    // подпись содержимого без style: у воды и полосок он меняется каждый кадр и не означает новое содержимое
+    var sig = noteHTML + "|" + box.innerHTML.replace(/ style="[^"]*"/g, "");
+    if (list._sig === sig) return;
+    var first = list._sig === undefined;
+    list._sig = sig;
+    var dir = (opts && opts.dir) || 0;
+    var animate = !!(opts && opts.anim) && !first && !reduceMotion && !!card.animate && currentTab === "schedule";
+    if (!animate){ cancelListSwap(); putDayList(list, box, noteHTML); return; }
+    if (listSwap.phase === "out"){ listSwap.pending = { box: box, note: noteHTML }; return; }   // уже уходит — заберёт самое свежее
+    if (listSwap.phase === "in") cancelListSwap();
+    listSwap.pending = { box: box, note: noteHTML };
+    var h0 = card.offsetHeight;
+    listSwap.phase = "out";
+    var out = list.animate([{ opacity: 1, transform: "translateX(0)" }, { opacity: 0, transform: "translateX(" + (-dir * 14) + "px)" }],
+                           { duration: 150, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
+    listSwap.anims = [out];
+    out.onfinish = function(){
+      var p = listSwap.pending; listSwap.pending = null;
+      if (!p){ listSwap.phase = null; listSwap.anims = []; out.cancel(); return; }
+      putDayList(list, p.box, p.note);
+      var h1 = card.offsetHeight;
+      listSwap.phase = "in";
+      var inn = list.animate([{ opacity: 0, transform: "translateX(" + (dir * 20) + "px)" }, { opacity: 1, transform: "translateX(0)" }], { duration: 420, easing: IOS });
+      var ht = h0 !== h1 ? card.animate([{ height: h0 + "px" }, { height: h1 + "px" }], { duration: 420, easing: IOS }) : null;
+      out.cancel();   // только после запуска нового — чтобы не мигнуло
+      listSwap.anims = ht ? [inn, ht] : [inn];
+      inn.onfinish = function(){ listSwap.phase = null; listSwap.anims = []; };
+    };
+  }
+
+  function renderDayList(now, selDate, opts){
     var idx = (selDate.getDay()+6)%7;
-    var selKey = dateKey(selDate);
     var override = overrideFor(selDate);
     var wt = effectiveWeekType(selDate);
-    var noteEl = document.getElementById("dayNote");
-    var wrap = document.getElementById("dayList");
-    wrap.innerHTML = "";
+    var wrap = document.createElement("div");   // собираем отдельно и подменяем целиком (commitDayList)
+    var noteHTML = null;                        // null — плашки над списком нет
 
     if (idx > 5 && !override){
-      noteEl.hidden = true;
       var w = document.createElement("div");
       w.className = "empty"; w.textContent = "Выходной — пар не запланировано";
       wrap.appendChild(w);
+      commitDayList(wrap, null, opts);
       return;
     }
 
@@ -754,11 +806,11 @@
     var grid = idx === 5 ? SAT_PAIRS : PAIRS;
     var note = idx <= 5 ? (sched[idx] && sched[idx].note) : null;
     var hasSplit = idx <= 5 && !!sched[idx] && sched[idx].pairs.some(function(p){ return p.split; });
-    if (note && !override){ noteEl.hidden = false; noteEl.innerHTML = '<span class="tag">Важно</span><span>' + note + '</span>'; }
+    if (note && !override){ noteHTML = '<span class="tag">Важно</span><span>' + note + '</span>'; }
     else if (!override && list.length && !hasSplit && state.weekOverride !== "auto"){
       // ручной Числ./Знам. на дне без разделённых пар: список не изменится — объясняем, чтобы не казалось, что кнопка сломана
-      noteEl.hidden = false; noteEl.innerHTML = '<span class="tag">Недели</span><span>В этот день пары одинаковые на числителе и знаменателе.</span>';
-    } else { noteEl.hidden = true; }
+      noteHTML = '<span class="tag">Недели</span><span>В этот день пары одинаковые на числителе и знаменателе.</span>';
+    }
 
     if (override){
       var row2 = document.createElement("div");
@@ -766,13 +818,16 @@
       row2.hidden = false;
       row2.innerHTML = '<span class="tag">Вместо пар</span><span>'+overrideText(override)+'</span>';
       wrap.appendChild(row2);
+      commitDayList(wrap, noteHTML, opts);
       return;
     }
 
     if (!list.length){
       var e = document.createElement("div");
       e.className = "empty"; e.textContent = "На этот день пар не запланировано";
-      wrap.appendChild(e); return;
+      wrap.appendChild(e);
+      commitDayList(wrap, noteHTML, opts);
+      return;
     }
 
     var announce = annFor(selDate);
@@ -815,6 +870,7 @@
       if (isNowActive) row.appendChild(liquid(p.start, p.end));
       wrap.appendChild(row);
     });
+    commitDayList(wrap, noteHTML, opts);
     tickLiquid();
   }
 
@@ -901,14 +957,18 @@
     L[2].style.clipPath = L[2].style.webkitClipPath = ghostPoly;
     L[3].style.clipPath = L[3].style.webkitClipPath = ghostPoly;
   }
+  var lastWater = 0;
   function waterFrame(t){
+    requestAnimationFrame(waterFrame);
+    // волна медленная (период 12 с) — 30 к/с хватает; пока открыта другая вкладка или страница скрыта, не рисуем вовсе
+    if (t - lastWater < 32 || document.hidden || currentTab !== "schedule") return;
+    lastWater = t;
     Array.prototype.forEach.call(document.querySelectorAll(".liq"), function(el){
       var w = waters[el.dataset.k];
       if (!w) return;
-      w.level += (w.target - w.level) * 0.06;   // плавный подъём уровня
+      w.level += (w.target - w.level) * 0.11;   // плавный подъём уровня (коэффициент пересчитан под 30 к/с)
       drawWater(el, t);
     });
-    requestAnimationFrame(waterFrame);
   }
   if (!reduceMotion) requestAnimationFrame(waterFrame);
   // каждую секунду — жидкость, часы и карточка «Сейчас» (раньше отставали до 15 с);
@@ -994,11 +1054,12 @@
   document.getElementById("annStrip").addEventListener("click", function(e){
     var b = e.target.closest("[data-date]"); if (!b) return;
     var p = b.getAttribute("data-date").split("-").map(Number);
-    selectDate(new Date(p[0], p[1]-1, p[2]));
-    renderAll();
+    var ad = new Date(p[0], p[1]-1, p[2]), adir = ad > state.selectedDate ? 1 : ad < state.selectedDate ? -1 : 0;
+    selectDate(ad);
+    renderAll({ anim: true, dir: adir });
   });
 
-  function renderAll(){
+  function renderAll(opts){
     var now = new Date();
     // followToday=true (по умолчанию, пока пользователь сам не выбрал день) —
     // держим selectedDate синхронным с реальной датой. Раньше день выбирался
@@ -1016,7 +1077,7 @@
       renderWeekPill(selDate);
       renderDayBar(now, selDate);
       renderHero(now);
-      renderDayList(now, selDate);
+      renderDayList(now, selDate, opts);
       renderLegend(selDate);
       renderAnnStrip(now);
     }
@@ -1073,7 +1134,7 @@
     { value:"num",   title:"Числитель" }
   ]);
   setBarValue(weekBar, state.weekOverride);
-  weekBar.addEventListener("change", function(e){ setWeekOverride(e.detail.value); renderAll(); });
+  weekBar.addEventListener("change", function(e){ setWeekOverride(e.detail.value); renderAll({ anim: true }); });
 
   // подгруппа
   var subBar = pickBar("subBar", [
@@ -1084,7 +1145,7 @@
   subBar.addEventListener("change", function(e){
     state.sub = e.detail.value;
     try { localStorage.setItem("scheduleSub", state.sub); } catch(err){}
-    renderAll();
+    renderAll({ anim: true });
   });
 
   // тема (вкладка «Настройки»)
@@ -1108,15 +1169,17 @@
   // дни недели
   dayBar.addEventListener("change", function(e){
     var cur = state.selectedDate, idx = (cur.getDay()+6)%7;
-    selectDate(new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() - idx + (+e.detail.value)));
-    renderAll();
+    var nd = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() - idx + (+e.detail.value));
+    var dir = nd > cur ? 1 : nd < cur ? -1 : 0;
+    selectDate(nd);
+    renderAll({ anim: true, dir: dir });
   });
   [[dayPrev, -1], [dayNext, 1]].forEach(function(p){
     p[0].addEventListener("click", function(){
       var d = weekTarget(state.selectedDate, p[1]);
       if (!d) return;
       selectDate(d);
-      renderAll();
+      renderAll({ anim: true, dir: p[1] });
     });
   });
 
@@ -1159,7 +1222,7 @@
     currentTab = name;
     setBarValue(mainBar, name);
     var done = false;
-    var out = (!reduceMotion && from.animate) ? from.animate([{ opacity:1 }, { opacity:0 }], { duration:120, easing:"ease-out", fill:"forwards" }) : null;
+    var out = (!reduceMotion && from.animate) ? from.animate([{ opacity:1 }, { opacity:0 }], { duration:200, easing:"ease-in", fill:"forwards" }) : null;
     var fin = function(){
       if (done) return;
       done = true;
@@ -1172,15 +1235,16 @@
       if (!reduceMotion){ to.classList.remove("in"); void to.offsetWidth; to.classList.add("in"); }
     };
     swapNow = fin;
-    if (out){ out.onfinish = fin; setTimeout(fin, 220); } else fin();
+    if (out){ out.onfinish = fin; setTimeout(fin, 340); } else fin();
   }
   mainBar.addEventListener("change", function(e){ showTab(e.detail.value); });
   mainBar.addEventListener("reselect", function(){ window.scrollTo({ top:0, behavior: reduceMotion ? "auto" : "smooth" }); });
   mainBar.addEventListener("action", function(e){
     var v = e.detail.value;
     if (v === "settings"){ if (checkStamp) checkStamp.textContent = "…"; refreshSchedule(true); return; }
-    selectDate(atMidnight(new Date()), true);
-    renderAll();
+    var td = atMidnight(new Date()), tdir = td > state.selectedDate ? 1 : td < state.selectedDate ? -1 : 0;
+    selectDate(td, true);
+    renderAll({ anim: true, dir: tdir });
     if (v === "calendar"){ state.calMonth = new Date(state.selectedDate.getFullYear(), state.selectedDate.getMonth(), 1); renderCalendar(new Date()); }
     else window.scrollTo({ top:0, behavior: reduceMotion ? "auto" : "smooth" });
   });
@@ -1192,9 +1256,9 @@
     if (target < new Date(CALENDAR_MIN.getFullYear(), CALENDAR_MIN.getMonth(), 1) ||
         target > new Date(CALENDAR_MAX.getFullYear(), CALENDAR_MAX.getMonth(), 1) || navMonth.busy) return;
     navMonth.busy = true;
-    setTimeout(function(){ navMonth.busy = false; }, 120);
+    setTimeout(function(){ navMonth.busy = false; }, 220);
     var g = document.getElementById("calGrid");
-    g.style.transition = "opacity 110ms ease, transform 110ms ease";
+    g.style.transition = "opacity 180ms ease-in, transform 180ms ease-in";
     g.style.opacity = "0";
     g.style.transform = "translateX(" + (dir > 0 ? "-10px" : "10px") + ")";
     setTimeout(function(){
@@ -1204,12 +1268,12 @@
       g.style.transform = "translateX(" + (dir > 0 ? "10px" : "-10px") + ")";
       requestAnimationFrame(function(){
         requestAnimationFrame(function(){
-          g.style.transition = "opacity 180ms ease, transform 180ms var(--ease-out)";
+          g.style.transition = "opacity 340ms var(--ease-ios), transform 340ms var(--ease-ios)";
           g.style.opacity = "1";
           g.style.transform = "translateX(0)";
         });
       });
-    }, 110);
+    }, 180);
   }
   document.getElementById("calPrev").addEventListener("click", function(){ navMonth(-1); });
   document.getElementById("calNext").addEventListener("click", function(){ navMonth(1); });
