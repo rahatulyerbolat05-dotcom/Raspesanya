@@ -22,7 +22,7 @@ var WEEK_ANCHOR = "2026-09-07";
 
 // Дата последней правки этого файла (YYYY-MM-DD) — показывается внизу страницы, по ней видно, что телефон
 // взял свежие данные. После КАЖДОЙ правки меняй её и ?v=... у <script src="schedule-data.js"> в index.html.
-var DATA_UPDATED = "2026-12-09";
+var DATA_UPDATED = "2026-12-10";
 
 function P(pair, name, teacher, room) {
   return { pair: pair, name: name, teacher: teacher, room: room || "413" };
@@ -113,7 +113,8 @@ var SCHEDULE = {
 // пока стоит то же время, расписание подгрупп заменить, когда его дадут.
 var PRACTICE = "Учебная практика — ПМ 01";
 var PRACTICE_SUB = "Учебная практика — ПМ 01 (2 подгруппа)";
-var SUB_TEACHER = "Преподаватель уточняется";
+var SUB_TEACHER = "Байсалханов Т. А.";
+var SUB_ROOM = "305";
 var SAT_ROOM = "дистант или 413";
 var SAT_RULE = "Суббота — дистанционно (ДО), три занятия по 35 минут. Но если за неделю на практике были не все (меньше 100%), суббота очно в колледже (Корунова, 16.11).";
 function practiceWeek(name, teacher, satNote){
@@ -132,7 +133,8 @@ var SCHEDULE_PERIODS = [
     schedule: practiceWeek(PRACTICE, "Корунова Анастасия Александровна", SAT_RULE) },
   // С 08.12 группа разделена на две подгруппы (куратор 07.12 и 08.12).
   // 1 подгруппа — по стабильному расписанию практики, ауд. 311 (куратор 08.12: «Моя группа 311»).
-  // 2 подгруппа — только вт 12:50–17:10 и ср 11:10–15:40, ауд. 413.
+  // 2 подгруппа (Байсалханов Т. А., ауд. 305; 08.12 — 413): вт 12:50–17:10, ср 11:10–15:40 (куратор 07.12),
+  // чт 8:00–12:30, пт 12:50–17:10 (куратор 09.12). Пн и сб — нет.
   { from: "2026-12-08", to: "2026-12-22",
     subgroups: {
       1: (function(){
@@ -141,8 +143,10 @@ var SCHEDULE_PERIODS = [
         return w;
       })(),
       2: {
-        1: { pairs: [P(4, PRACTICE_SUB, SUB_TEACHER), P(5, PRACTICE_SUB, SUB_TEACHER), P(6, PRACTICE_SUB, SUB_TEACHER)] },
-        2: { pairs: [P(3, PRACTICE_SUB, SUB_TEACHER), P(4, PRACTICE_SUB, SUB_TEACHER), P(5, PRACTICE_SUB, SUB_TEACHER)] }
+        1: { pairs: [P(4, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(5, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(6, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] },
+        2: { pairs: [P(3, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(4, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(5, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] },
+        3: { pairs: [P(1, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(2, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(3, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] },
+        4: { pairs: [P(4, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(5, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(6, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] }
       }
     } }
 ];
@@ -203,7 +207,11 @@ var ANNOUNCEMENTS = {
   },
   "2026-12-08": {
     title: "Деление на подгруппы",
-    note: "С 08.12 группа разделена на две подгруппы. 1 подгруппа — по стабильному расписанию практики, ауд. 311. 2 подгруппа — только вт 12:50–17:10 и ср 11:10–15:40, ауд. 413. Выбери свою подгруппу вверху."
+    note: "С 08.12 группа разделена на две подгруппы. 1 подгруппа — по стабильному расписанию практики, ауд. 311. 2 подгруппа сегодня — ауд. 413. Выбери свою подгруппу вверху."
+  },
+  "2026-12-09": {
+    title: "2 подгруппа: полное расписание",
+    note: "Куратор 09.12: 2 подгруппа — вт 12:50–17:10, ср 11:10–15:40, чт 8:00–12:30, пт 12:50–17:10. Занятия у Байсалханова Т. А. в ауд. 305."
   }
 };
 
