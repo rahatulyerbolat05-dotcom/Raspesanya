@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="build" content="2026-12-10.2"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="build" content="2026-12-10.3"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>25-ПРО-1 Расписание</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -587,14 +587,16 @@
     var none = idx > 5;
     if (dayBar._none !== none){
       dayBar._none = none;
-      dayBar._sig = null;
+      dayBar.appKey = null;
       if (none){ dayBar.setAttribute("bar-tint", "transparent"); dayBar.setAttribute("active-tint", "var(--text2)"); }
       else { dayBar.removeAttribute("bar-tint"); dayBar.setAttribute("active-tint", "var(--accent)"); }
     }
-    // вкладки пересобираем, только когда сменилась неделя или сегодняшний день — иначе капсула просто переезжает
+    // вкладки пересобираем, только когда сменилась неделя или сегодняшний день — иначе капсула просто переезжает.
+    // Флаг хранится в appKey, а НЕ в _sig: _sig — внутреннее поле компонента, он его затирает, и тогда вкладки
+    // пересобирались при каждой перерисовке, а пересборка обнуляет пружины (капля исчезала в одном кадре).
     var sig = dateKey(monday) + "|" + dateKey(now);
-    if (dayBar._sig !== sig){
-      dayBar._sig = sig;
+    if (dayBar.appKey !== sig){
+      dayBar.appKey = sig;
       var tabs = [];
       for (var i=0;i<6;i++){
         var d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate()+i);
@@ -1163,7 +1165,7 @@
     if (t) document.documentElement.setAttribute("data-theme", t);
     else document.documentElement.removeAttribute("data-theme");
     try { localStorage.setItem("scheduleTheme", t); } catch(err){}
-    dayBar._sig = null;   // цвет сегодняшнего дня (акцент темы) запоминается при сборке вкладок
+    dayBar.appKey = null;   // цвет сегодняшнего дня (акцент темы) запоминается при сборке вкладок
   });
 
   // дни недели
@@ -1202,8 +1204,8 @@
   var currentTab = "schedule", scrollMem = { schedule:0, calendar:0, settings:0 }, swapNow = null;
   function renderMainBar(now){
     var key = dateKey(now);
-    if (mainBar._sig === key) return;   // число в кнопке меняется раз в сутки
-    mainBar._sig = key;
+    if (mainBar.appKey === key) return;   // число в кнопке меняется раз в сутки (флаг в appKey: _sig занят компонентом)
+    mainBar.appKey = key;
     var ti = todayIcon(now.getDate());
     setBar(mainBar, [
       { value:"schedule", title:"Расписание", icon:IC.schedFill, outlineIcon:IC.schedLine, actionIcon:ti, actionLabel:"К сегодняшнему дню", fbAction:"Сегодня" },
