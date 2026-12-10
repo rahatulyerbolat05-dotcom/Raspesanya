@@ -1,7 +1,8 @@
-/* Правки для «Расписания 25-ПРО-1» (2026-12-09), все добавочные, без них компонент ведёт себя как раньше:
-   - CSS-переменные --seg-size, --seg-weight, --seg-lh, --seg-ls, --seg-icon, --seg-gap, --seg-dir у <glass-tab-bar>
-     (размер/вес подписи и иконки, зазор, порядок «иконка над подписью» или наоборот);
-   - атрибут no-selection: прячет индикатор и активный слой, когда ни одна вкладка не выбрана. */
+/* Правки для «Расписания 25-ПРО-1» (2026-12-10), добавочные — без них компонент ведёт себя как в стандарте:
+   CSS-переменные у <glass-tab-bar>: --seg-size, --seg-weight, --seg-lh, --seg-ls (подпись), --seg-icon (размер иконки),
+   --seg-gap (зазор), --seg-dir (column | column-reverse — иконка над подписью или под ней).
+   Атрибут no-selection из версии 2 больше не нужен: «ничего не выбрано» делается через bar-tint/active-tint (см. index.html).
+   Вторая правка (2026-12-10): повторная сборка вкладок переиспользует канвас и WebGL-контекст (_keepGL) — см. комментарий у метода. */
 (() => {
   const f2 = (v) => (Math.round(v * 100) / 100).toString();
   const fill = (d, evenodd) => `<path d="${d}" fill="currentColor"${evenodd ? ' fill-rule="evenodd"' : ''}/>`;
@@ -69,75 +70,446 @@
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const haptic = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} };
-  const canRefract = (() => {
-    try {
-      const b = navigator.userAgentData && navigator.userAgentData.brands;
-      return !!(b && b.some((x) => /Chromium/.test(x.brand)));
-    } catch (e) { return false; }
-  })();
+  const mix = (a, b, t) => a + (b - a) * t;
+  // Вибрация только после настоящего касания пользователя (иначе Chrome блокирует и пишет ошибку).
+  const haptic = () => { try { const ua = navigator.userActivation; if ((!ua || ua.hasBeenActive) && navigator.vibrate) navigator.vibrate(8); } catch (e) {} };
 
-  const maps = new Map();
-  const MAP_K = 0.6;
-  const lensMap = (aspect) => {
-    const key = Math.max(0.6, Math.round(aspect * 10) / 10);
-    if (maps.has(key)) return maps.get(key);
-    const H = 120, W = Math.round(H * key), c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const ctx = c.getContext('2d'), img = ctx.createImageData(W, H);
-    const r = Math.min(W, H) / 2, ax = Math.max(W / 2 - r, 0), ay = Math.max(H / 2 - r, 0), band = r * 0.42, mag = 1 - 1 / 1.18;
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const px = x + 0.5 - W / 2, py = y + 0.5 - H / 2;
-        const qx = Math.max(Math.abs(px) - ax, 0), qy = Math.max(Math.abs(py) - ay, 0), dist = Math.hypot(qx, qy), d = r - dist;
-        let dx = 0, dy = 0;
-        if (d > 0) {
-          dx = -px * mag;
-          dy = -py * mag;
-          if (d < band && dist > 0) {
-            const t = 1 - d / band, k = t * t * 0.62 * r;
-            dx += (Math.sign(px) * qx / dist) * k;
-            dy += (Math.sign(py) * qy / dist) * k;
-          }
-        }
-        const i = (y * W + x) * 4;
-        img.data[i] = clamp(128 + (dx / (MAP_K * r)) * 127, 0, 255);
-        img.data[i + 1] = clamp(128 + (dy / (MAP_K * r)) * 127, 0, 255);
-        img.data[i + 2] = 128;
-        img.data[i + 3] = 255;
+  // Пропорции капли как в оригинале iOS (сняты с фото WhatsApp и видео Telegram).
+  const LIFT_H = 1.22;
+  // Насколько стеклянная кнопка тянется за пальцем: предел растяжения в долях её высоты.
+  const BTN_STRETCH = 0.35;
+  // Отступ индикатора в покое от края плашки, доля высоты плашки (55 px → 4.5 px).
+  const IND_INSET = 0.082;
+  const LIFT_W = 1.16;
+  // Преломление капли — одна функция для всего под каплей (иконки, тонировка и край плашки):
+  // закон Снелла в фаске (см. snell() в шейдере). Центр почти плоский, слегка увеличен (MAG).
+  // EDGE_W — ширина фаски в долях радиуса капли; EDGE_K — сила: смещение у самой кромки
+  // в ширинах фаски. Линза выпуклая: у кромки изображение берётся изнутри и растягивается.
+  const MAG = 1.1;
+  const EDGE_W = 0.4;
+  const EDGE_K = 1.21;
+  // Вогнутая часть профиля (сжатие чуть глубже кромки): делает плашку в капле тоньше, как в оригинале.
+  const EDGE_LIP = 0.352;
+  // Сила дисперсии (RGB-расслоения у кромки капли): 0 — без радуги.
+  const DISP = 0.3;
+  // Показатель суперэллипса для всех капсул (плашка, капля, кнопка): 2 — круг, 2.6 — «живая» форма iOS
+  // (между овалом и суперэллипсом), 4+ — уже квадрат со скруглениями.
+  // Сейчас 2: все фигуры — капсулы с полукруглыми торцами, как в оригинале.
+  const SQ_N = 2;
+  // Насколько торцы поднятой капли вытянуты по длинной оси: 1 — капсула (как в оригинале), >1 — овал.
+  const LENS_E = 1;
+  // Ширина капли = её высота × DROP_AR (в оригинале ≈ 1.4).
+  const DROP_AR = 1.4;
+  const MARGIN = 40;
+
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const STYLE_KEYS = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'fill-rule', 'fill-opacity', 'stroke-opacity', 'display'];
+  const num = (v, d = 0) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
+  const shapes = new Map();
+
+  const shapeD = (el) => {
+    const g = (a) => num(el.getAttribute(a));
+    switch (el.localName) {
+      case 'path': return el.getAttribute('d');
+      case 'circle': { const cx = g('cx'), cy = g('cy'), r = g('r'); return r > 0 ? `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z` : null; }
+      case 'ellipse': { const cx = g('cx'), cy = g('cy'), rx = g('rx'), ry = g('ry'); return rx > 0 && ry > 0 ? `M${cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0Z` : null; }
+      case 'rect': {
+        const x = g('x'), y = g('y'), w = g('width'), h = g('height');
+        if (!(w > 0 && h > 0)) return null;
+        let rx = el.hasAttribute('rx') ? g('rx') : g('ry'), ry = el.hasAttribute('ry') ? g('ry') : rx;
+        rx = Math.min(rx, w / 2); ry = Math.min(ry, h / 2);
+        if (!(rx > 0 && ry > 0)) return `M${x} ${y}h${w}v${h}h${-w}Z`;
+        return `M${x + rx} ${y}h${w - 2 * rx}a${rx} ${ry} 0 0 1 ${rx} ${ry}v${h - 2 * ry}a${rx} ${ry} 0 0 1 ${-rx} ${ry}h${-(w - 2 * rx)}a${rx} ${ry} 0 0 1 ${-rx} ${-ry}v${-(h - 2 * ry)}a${rx} ${ry} 0 0 1 ${rx} ${-ry}Z`;
       }
+      case 'line': return `M${g('x1')} ${g('y1')}L${g('x2')} ${g('y2')}`;
+      case 'polyline':
+      case 'polygon': {
+        const p = (el.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number);
+        if (p.length < 4) return null;
+        let d = `M${p[0]} ${p[1]}`;
+        for (let i = 2; i + 1 < p.length; i += 2) d += `L${p[i]} ${p[i + 1]}`;
+        return el.localName === 'polygon' ? `${d}Z` : d;
+      }
+      default: return null;
     }
-    ctx.putImageData(img, 0, 0);
-    const url = c.toDataURL('image/png');
-    maps.set(key, url);
-    return url;
   };
 
-  const LUM = '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .2126 .7152 .0722 0 0';
-  const BOOST = '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.25 0';
-  const dm = (k, res) => `<feDisplacementMap class="dm" data-k="${k}" in="SourceGraphic" in2="m" scale="20" xChannelSelector="R" yChannelSelector="G" result="${res}"/>`;
-  const lensFilter = (mode) => mode === 'warm' ? `
-  <feImage class="map" x="0" y="0" width="100" height="50" preserveAspectRatio="none" result="m"/>
-  ${dm(1, 'm0')}${dm(1.14, 'm1')}
-  <feColorMatrix in="m0" type="matrix" values="${LUM}" result="l0"/>
-  <feColorMatrix in="m1" type="matrix" values="${LUM}" result="l1"/>
-  <feComposite in="l1" in2="l0" operator="arithmetic" k2="1" k3="-1" result="a1"/>
-  <feComposite in="l0" in2="l1" operator="arithmetic" k2="1" k3="-1" result="b1"/>
-  <feMerge result="e1"><feMergeNode in="a1"/><feMergeNode in="b1"/></feMerge>
-  <feColorMatrix in="e1" type="matrix" values="${BOOST}" result="k1"/>
-  <feFlood flood-color="#ff9a3c" flood-opacity=".45"/>
-  <feComposite in2="k1" operator="in" result="w1"/>
-  <feMerge><feMergeNode in="m0"/><feMergeNode in="w1"/></feMerge>` : `
-  <feImage class="map" x="0" y="0" width="100" height="50" preserveAspectRatio="none" result="m"/>
-  ${dm(1.08, 'd1')}
-  <feColorMatrix in="d1" type="matrix" values="1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0" result="r"/>
-  ${dm(0.96, 'd2')}
-  <feColorMatrix in="d2" type="matrix" values="0 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0" result="gb"/>
-  <feComposite in="r" in2="gb" operator="arithmetic" k2="1" k3="1"/>`;
+  const parseIcon = (markup) => {
+    let ic = shapes.get(markup);
+    if (ic) return ic;
+    ic = { vb: [0, 0, 24, 24], items: [] };
+    try {
+      let src = String(markup || '').trim();
+      if (!src.startsWith('<svg')) src = `<svg viewBox="0 0 24 24">${src}</svg>`;
+      if (!/^<svg[^>]*\sxmlns=/.test(src)) src = src.replace(/^<svg/, `<svg xmlns="${SVGNS}"`);
+      const root = new DOMParser().parseFromString(src, 'image/svg+xml').documentElement;
+      if (root && root.localName === 'svg') {
+        const vb = (root.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+        if (vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0) ic.vb = vb;
+        else if (root.hasAttribute('width') && root.hasAttribute('height')) ic.vb = [0, 0, num(root.getAttribute('width'), 24), num(root.getAttribute('height'), 24)];
+        const walk = (el, inh) => {
+          const st = { ...inh };
+          for (const k of STYLE_KEYS) { const v = el.getAttribute(k); if (v != null) st[k] = v.trim(); }
+          const css = el.getAttribute('style');
+          if (css) css.split(';').forEach((r) => { const i = r.indexOf(':'); if (i > 0) { const k = r.slice(0, i).trim(); if (STYLE_KEYS.includes(k)) st[k] = r.slice(i + 1).trim(); } });
+          st.op = (inh.op == null ? 1 : inh.op) * num(el.getAttribute('opacity'), 1);
+          if (st.display === 'none') return;
+          const d = shapeD(el);
+          if (d) ic.items.push({ d, st });
+          for (const c of el.children) if (!['defs', 'title', 'desc', 'mask', 'clipPath', 'symbol', 'style'].includes(c.localName)) walk(c, st);
+        };
+        walk(root, { fill: 'black' });
+      }
+    } catch (e) {}
+    shapes.set(markup, ic);
+    return ic;
+  };
 
-  const capsule = (x, y, w, h) => {
-    const r = Math.min(h, w) / 2;
-    return `M${f2(x + r)} ${f2(y)}H${f2(x + w - r)}A${f2(r)} ${f2(r)} 0 0 1 ${f2(x + w - r)} ${f2(y + h)}H${f2(x + r)}A${f2(r)} ${f2(r)} 0 0 1 ${f2(x + r)} ${f2(y)}Z`;
+  const drawIcon = (ctx, markup, r, color) => {
+    const ic = parseIcon(markup);
+    if (!ic.items.length || typeof Path2D !== 'function') return;
+    const [vx, vy, vw, vh] = ic.vb;
+    const s = Math.min(r.w / vw, r.h / vh);
+    ctx.save();
+    ctx.translate(r.x + (r.w - vw * s) / 2 - vx * s, r.y + (r.h - vh * s) / 2 - vy * s);
+    ctx.scale(s, s);
+    const paint = (v) => (!v || v === 'none' ? null : v === 'currentColor' || v === 'currentcolor' ? color : v);
+    for (const it of ic.items) {
+      const p = it.p || (it.p = new Path2D(it.d));
+      const f = paint(it.st.fill);
+      if (f) {
+        ctx.globalAlpha = it.st.op * num(it.st['fill-opacity'], 1);
+        ctx.fillStyle = f;
+        ctx.fill(p, it.st['fill-rule'] === 'evenodd' ? 'evenodd' : 'nonzero');
+      }
+      const k = paint(it.st.stroke);
+      if (k) {
+        ctx.globalAlpha = it.st.op * num(it.st['stroke-opacity'], 1);
+        ctx.strokeStyle = k;
+        ctx.lineWidth = num(it.st['stroke-width'], 1);
+        ctx.lineCap = it.st['stroke-linecap'] || 'butt';
+        ctx.lineJoin = it.st['stroke-linejoin'] || 'miter';
+        ctx.miterLimit = num(it.st['stroke-miterlimit'], 4);
+        ctx.stroke(p);
+      }
+    }
+    ctx.restore();
+  };
+
+  const drawLabel = (ctx, el, r, color) => {
+    const cs = getComputedStyle(el);
+    const t0 = (el.textContent || '').trim();
+    if (!t0) return;
+    ctx.save();
+    ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    if ('letterSpacing' in ctx && cs.letterSpacing && cs.letterSpacing !== 'normal') ctx.letterSpacing = cs.letterSpacing;
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const pl = num(cs.paddingLeft), pr = num(cs.paddingRight), maxW = r.w - pl - pr + 0.5;
+    let t = t0;
+    if (ctx.measureText(t).width > maxW) {
+      while (t.length > 1 && ctx.measureText(`${t}…`).width > maxW) t = t.slice(0, -1);
+      t = `${t.trimEnd()}…`;
+    }
+    ctx.fillText(t, r.x + pl + (r.w - pl - pr) / 2, r.y + r.h / 2 + 0.5);
+    ctx.restore();
+  };
+
+  const iconFor = (t, filled) => {
+    if (!t.icon) return '';
+    if (filled) return isRaw(t.icon) ? t.icon : svg(ICONS[key(t.icon)] || '');
+    if (t.outlineIcon) return isRaw(t.outlineIcon) ? t.outlineIcon : svg(OUTLINE[key(t.outlineIcon)] || ICONS[key(t.outlineIcon)] || '');
+    return isRaw(t.icon) ? t.icon : svg(OUTLINE[key(t.icon)] || ICONS[key(t.icon)] || '');
+  };
+
+  let probe = null;
+  const rgba = (c) => {
+    try {
+      if (!probe) { const cv = document.createElement('canvas'); cv.width = cv.height = 1; probe = cv.getContext('2d', { willReadFrequently: true }); }
+      probe.clearRect(0, 0, 1, 1);
+      probe.fillStyle = '#0000';
+      probe.fillStyle = c;
+      probe.fillRect(0, 0, 1, 1);
+      const d = probe.getImageData(0, 0, 1, 1).data;
+      return [d[0] / 255, d[1] / 255, d[2] / 255, d[3] / 255];
+    } catch (e) { return [0, 0, 0, 0]; }
+  };
+
+  const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.0,1.0);}';
+  const FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 uRes;
+uniform float uDpr;
+uniform sampler2D uBase;
+uniform sampler2D uHi;
+uniform vec4 uBar;
+uniform vec4 uTint;
+uniform vec4 uLens;
+uniform float uLensE;
+uniform vec4 uBtn;
+uniform vec4 uJ;
+uniform vec4 uBrA;
+uniform vec4 uBrB;
+uniform float uLift;
+uniform float uUnion;
+uniform float uMag;
+uniform float uLip;
+uniform vec2 uEdge;
+uniform float uDisp;
+uniform float uWarm;
+uniform float uDark;
+uniform vec4 uPill;
+uniform vec3 uGlow;
+uniform vec4 uSeg;
+uniform float uW[8];
+
+// Суперэллипс |x|^N + |y|^N = 1 вместо круга: «живая» форма между овалом и квадратом, как в iOS.
+#define SQN ${SQ_N.toFixed(2)}
+float sqn(vec2 m) {
+  m = max(m, 0.0) + 1e-5;
+  return pow(pow(m.x, SQN) + pow(m.y, SQN), 1.0 / SQN);
+}
+
+// Радиусы торца: по короткой оси — половина толщины, по длинной — в e раз больше
+// (e = 1: капсула с торцами-суперэллипсами; e > 1: «живой» овал, как капля в iOS).
+vec2 capR(vec4 r, float e) {
+  vec2 h = r.zw * 0.5;
+  return min(h, vec2(min(h.x, h.y) * e));
+}
+
+float sdCapE(vec2 p, vec4 r, float e) {
+  vec2 h = r.zw * 0.5;
+  vec2 rr = capR(r, e);
+  vec2 q = abs(p - r.xy - h) - h + rr;
+  return (sqn(max(q, 0.0) / rr) - 1.0) * min(rr.x, rr.y) + min(max(q.x, q.y), 0.0);
+}
+
+float sdCap(vec2 p, vec4 r) { return sdCapE(p, r, 1.0); }
+
+float sdBox(vec2 p, vec4 r) {
+  vec2 h = r.zw * 0.5;
+  vec2 q = abs(p - r.xy - h) - h;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+}
+
+// Тело стекла без капли: плашка, кнопка, перемычки. Его тонировку и край капля преломляет.
+// Перемычка бар↔кнопка — та же геометрия, что в маске стекла: прямоугольник между точками
+// касания минус два круга скругления (сверху и снизу). Одна цельная фигура — без шва посередине.
+float bridge(vec2 p) {
+  // Внутри полосы перемычки расстояние — только до дуг скругления (без сторон прямоугольника,
+  // иначе на стыке с баром и кнопкой появляются ложные «края»).
+  if (p.x < uBrB.x || p.x > uBrB.y || abs(p.y - uBrA.y) > uBrA.z) return 1e3;
+  vec2 f = vec2(uBrA.x, uBrA.y + (p.y < uBrA.y ? -uBrA.z : uBrA.z));
+  return uBrA.w - length(p - f);
+}
+
+float sceneBody(vec2 p) {
+  float d = sdCap(p, uBar);
+  // Кнопка действия — круг (капсула, когда её растягивают пальцем).
+  if (uBtn.z > 0.0) d = min(d, sdCap(p, uBtn));
+  if (uBrB.z > 0.5) d = min(d, bridge(p));
+  return d;
+}
+
+// Общий силуэт стекла: тело + капля.
+float scene(vec2 p) {
+  float d = sceneBody(p);
+  if (uUnion > 0.5) d = min(d, sdCapE(p, uLens, uLensE));
+  return d;
+}
+
+float band(float u, float a, float b, float px) {
+  return clamp((u - a) / px + 0.5, 0.0, 1.0) - clamp((u - b) / px + 0.5, 0.0, 1.0);
+}
+
+float selW(float x) {
+  float i = floor((x - uSeg.x) / uSeg.y);
+  float w = 0.0;
+  for (int k = 0; k < 8; k++) { if (abs(float(k) - i) < 0.5) w = uW[k]; }
+  return w;
+}
+
+vec4 tex(vec2 q, float hi) {
+  vec2 c = uJ.zw + (q - uJ.zw) / uJ.xy;
+  vec2 uv = c / uRes;
+  vec4 b = texture2D(uBase, uv);
+  vec4 h = texture2D(uHi, uv);
+  return mix(b, h, uSeg.w > 0.5 ? selW(c.x) : hi);
+}
+
+vec4 over(vec4 top, vec4 bot) { return top + bot * (1.0 - top.a); }
+
+// Преломление в фаске капли по закону Снелла (стекло n = 1.5), как в веб-реализациях
+// Liquid Glass: профиль x = 1 − глубина/T, угол падения asin(x²), смещение tan(θi − θt).
+// Центр почти не смещается, к кромке смещение резко растёт. Нормировано: 1 у самой кромки.
+float snell(float u, float T) {
+  float x = clamp(1.0 - u / T, 0.0, 1.0);
+  float sI = min(x * x, 0.9999);
+  float thI = asin(sI);
+  float thT = asin(sI / 1.5);
+  return tan(thI - thT) / 1.1180;
+}
+
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, uRes.y * uDpr - gl_FragCoord.y) / uDpr;
+  float px = 1.0 / uDpr;
+  float d = scene(p);
+  float cov = clamp(0.5 - d / px, 0.0, 1.0);
+  float ds = scene(p - vec2(0.0, 6.0));
+  vec4 outer = vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(-12.0, 20.0, ds)) * mix(0.13, 0.42, uDark) * (1.0 - cov));
+  float hair = max(clamp(0.5 + (0.7 - d) / px, 0.0, 1.0) - cov, 0.0) * mix(0.09, 0.08, uDark);
+  outer = over(vec4(vec3(uDark), 1.0) * hair, outer);
+  if (cov <= 0.0) { gl_FragColor = outer; return; }
+
+  vec2 n = vec2(0.0, -1.0);
+  if (d > -3.0) {
+    vec2 e = vec2(0.5, 0.0);
+    n = normalize(vec2(scene(p + e.xy) - scene(p - e.xy), scene(p + e.yx) - scene(p - e.yx)) + 1e-6);
+  }
+
+  float L = uLift;
+  vec2 lh = uLens.zw * 0.5;
+  vec2 lc = uLens.xy + lh;
+  float R = max(min(lh.x, lh.y), 1.0);
+  float dl = sdCapE(p, uLens, uLensE);
+  float u = -dl;
+  float lcov = clamp(0.5 + u / px, 0.0, 1.0);
+  vec2 lrr = capR(uLens, uLensE);
+  vec2 qn = abs(p - lc) - lh + lrr;
+  vec2 sg = vec2(p.x < lc.x ? -1.0 : 1.0, p.y < lc.y ? -1.0 : 1.0);
+  vec2 nl = normalize(pow(max(qn, 0.0) / lrr + 1e-4, vec2(SQN - 1.0)) / lrr) * sg;
+
+  // ЕДИНАЯ функция преломления капли. Через неё проходит всё, что под каплей:
+  // иконки и подписи, тонировка стекла плашки и кнопки, край плашки. Поэтому контур
+  // плашки изгибается у кромки сам, ровно так же, как иконки, без отдельных «форм».
+  float T = max(R * uEdge.x, 4.0);
+  float rim = snell(u, T);
+  float mag = mix(1.0, uMag, L);
+  // Выпуклая линза, как в iOS: у кромки изображение берётся ИЗНУТРИ (сдвиг к центру)
+  // и растягивается к кромке. Поэтому у кромки тонкой полосой видно стекло плашки,
+  // под ней — страница над плашкой (тёмная «таблетка»), к концам капли она закрывается.
+  // Профиль «губа» (lip), замерен на фото оригинала: у самой кромки линза выпуклая
+  // (изображение изнутри, сила uEdge.y по Снеллу), чуть глубже — вогнутая (сжимает, сила uLip):
+  // поэтому плашка в середине капли тоньше, над ней тёмная «таблетка», а у кромки — полоса стекла.
+  float sN = clamp(u / T, 0.0, 1.0);
+  float lip = sin(3.14159265 * sN);
+  vec2 disp = -(p - lc) * (1.0 - 1.0 / mag) - nl * T * (rim * uEdge.y - lip * uLip) * L;
+  vec2 q = p + disp;
+
+  // Дисперсия: каналы R, G, B с разным смещением, разнос растёт к кромке.
+  vec2 dch = (-nl * T * rim * 0.9 * L + disp * 0.12) * uDisp;
+  vec3 bgE = vec3(mix(0.95, 0.13, uDark));
+  vec4 cb = tex(p, 0.0);
+  vec4 cg = tex(q, 1.0);
+  if (uDisp > 0.0 && L > 0.01 && lcov > 0.0) {
+    vec4 cr = tex(q - dch, 1.0);
+    vec4 ck = tex(q + dch * mix(1.0, 0.45, uWarm), 1.0);
+    vec3 tgt = vec3(cr.r + bgE.r * (1.0 - cr.a), cg.g + bgE.g * (1.0 - cg.a), ck.b + bgE.b * (1.0 - ck.a));
+    float A = max(cr.a, max(cg.a, ck.a));
+    cg = vec4(clamp(tgt - bgE * (1.0 - A), 0.0, A), A);
+  }
+  vec4 content = mix(cb, cg, lcov);
+
+  // Тонировка стекла тела (плашка, кнопка, перемычка): вне капли — как есть,
+  // внутри капли — в преломлённой точке q. Там, где q выходит за плашку, тонировки нет:
+  // так форма плашки под каплей искажается по-настоящему.
+  float dbP = sceneBody(p), dbQ = sceneBody(q);
+  float fb = mix(dbP, dbQ, lcov);
+  float tcov = clamp(0.5 - fb / (px * 1.2), 0.0, 1.0);
+  vec4 c = uTint * tcov;
+  c = over(vec4(uGlow.z * max(1.0 - length(p - uGlow.xy) / 90.0, 0.0) * mix(0.8, 0.2, uDark)), c);
+  c = over(vec4(uPill.rgb * uPill.a, uPill.a) * lcov * clamp(1.0 - L, 0.0, 1.0), c);
+  // Подсветка стекла капли — только там, где под каплей стекло плашки. «Таблетка»
+  // (страница над плашкой) остаётся тёмной, как в оригинале.
+  c = over(vec4(mix(0.1, 0.05, uDark)) * lcov * L * tcov, c);
+
+  // Край плашки внутри капли — тоже через преломление (с расслоением по каналам).
+  vec2 bsh = dch * 0.22;
+  vec3 bRim = vec3(band(-sceneBody(q - bsh), -0.6, 0.7, px), band(-dbQ, -0.6, 0.7, px), band(-sceneBody(q + bsh), -0.6, 0.7, px));
+  float bHi = band(-dbQ, 0.7, 1.9, px);
+  float rA = max(bRim.r, max(bRim.g, bRim.b)) * mix(0.2, 0.55, uDark) * clamp(-dl / 1.5, 0.0, 1.0);
+  vec4 bc = vec4((1.0 - bRim) * 0.35 * rA, rA);
+  bc = over(vec4(bHi * mix(0.3, 0.1, uDark)), bc);
+  c = over(bc * lcov * L, c);
+  c = over(content, c);
+
+  vec2 ld = normalize(vec2(-0.55, -0.85));
+  float spec = pow(max(dot(nl, ld), 0.0), 2.0) + 0.75 * pow(max(-dot(nl, ld), 0.0), 2.0);
+  float topShade = (1.0 - smoothstep(0.0, 14.0, u)) * max(-nl.y, 0.0) * mix(0.08, 0.0, uDark);
+  float edge = band(u, 0.0, 0.9, px) * mix(0.15, 0.5, uDark);
+  float ring = band(u, 0.9, 2.4, px) * (0.25 + 0.75 * spec) * mix(0.95, 0.45, uDark);
+  float side = 1.0 - smoothstep(0.0, 5.0, u);
+  vec3 tA = mix(vec3(0.27, 0.59, 1.0), vec3(1.0, 0.69, 0.27), uWarm);
+  vec3 tB = mix(vec3(1.0, 0.77, 0.24), vec3(1.0, 0.49, 0.24), uWarm);
+  float sa = side * max(-nl.x, 0.0) * mix(0.34, 0.16, uWarm);
+  float sb = side * max(nl.x, 0.0) * mix(0.34, 0.14, uWarm);
+  vec4 sh = vec4(0.0, 0.0, 0.0, topShade);
+  sh = over(vec4(0.0, 0.0, 0.0, edge), sh);
+  sh = over(vec4(tA * sa, sa), sh);
+  sh = over(vec4(tB * sb, sb), sh);
+  sh = over(vec4(ring), sh);
+  c = over(sh * lcov * L, c);
+
+  float rimA = band(-d, 0.0, 1.1, px) * (0.35 + 0.65 * max(-n.y, 0.0) + 0.4 * max(n.y, 0.0)) * mix(0.95, 0.32, uDark);
+  c = over(vec4(rimA), c);
+  gl_FragColor = over(c * cov, outer);
+}`;
+
+  const UNIFORMS = ['uRes', 'uDpr', 'uBase', 'uHi', 'uBar', 'uTint', 'uLens', 'uLensE', 'uBtn', 'uJ', 'uBrA', 'uBrB', 'uLift', 'uUnion', 'uMag', 'uLip', 'uEdge', 'uDisp', 'uWarm', 'uDark', 'uPill', 'uGlow', 'uSeg', 'uW[0]'];
+
+  const createGL = (canvas) => {
+    const opts = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false };
+    let gl = null;
+    try { gl = canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts); } catch (e) { gl = null; }
+    if (!gl) return null;
+    try {
+      const sh = (type, src) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
+        return s;
+      };
+      const prog = gl.createProgram();
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
+      gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+      gl.bindAttribLocation(prog, 0, 'a');
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || 'link');
+      gl.useProgram(prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      const u = {};
+      for (const name of UNIFORMS) u[name.replace('[0]', '')] = gl.getUniformLocation(prog, name);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      const tex = [0, 1].map((i) => {
+        const t = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        return t;
+      });
+      gl.uniform1i(u.uBase, 0);
+      gl.uniform1i(u.uHi, 1);
+      gl.disable(gl.BLEND);
+      gl.clearColor(0, 0, 0, 0);
+      return { gl, u, tex, W: new Float32Array(8) };
+    } catch (e) {
+      try { console.warn('glass-tab-bar: WebGL off', e); } catch (er) {}
+      return null;
+    }
   };
 
   const rubber = (o) => 0.3 * (1 - 1 / (1 + o * 1.8));
@@ -153,13 +525,17 @@
     return { Rn, Fx: ax + fx, Fy, t1x: ax + (fx * r1) / a1, t1y: (Fy * r1) / a1, t2x: bx + ((fx - D) * r2) / a2, t2y: (Fy * r2) / a2 };
   };
 
-  const capLayers = (x, y, w, h, out) => {
-    const r = Math.min(w, h) / 2;
-    const circ = 'radial-gradient(closest-side,#000 calc(100% - .75px),transparent)';
-    if (w - 2 * r < 0.5) { out.push([circ, x, y, w, h]); return; }
-    out.push([circ, x, y, 2 * r, h], [circ, x + w - 2 * r, y, 2 * r, h], ['linear-gradient(#000,#000)', x + r, y, w - 2 * r, h]);
-  };
 
+  // Слои маски стекла. Капсула = два круга + полоса между ними (слои перекрываются на 1px,
+  // поэтому швов нет). Полоса сглажена сверху и снизу градиентом.
+  const CIRCLE = 'radial-gradient(closest-side,#000 calc(100% - .75px),transparent)';
+  const EDGE_V = 'linear-gradient(transparent,#000 .75px,#000 calc(100% - .75px),transparent)';
+  const capLayers = (r, out) => {
+    const k = Math.min(r.w, r.h) / 2;
+    if (!(k > 0)) return;
+    out.push([CIRCLE, r.x, r.y, 2 * k, r.h], [CIRCLE, r.x + r.w - 2 * k, r.y, 2 * k, r.h]);
+    if (r.w - 2 * k > 0.25) out.push([EDGE_V, r.x + k - 1, r.y, r.w - 2 * k + 2, r.h]);
+  };
   class Spring {
     constructor(v, k, c) { this.x = v; this.t = v; this.v = 0; this.k = k; this.c = c; }
     step(dt) {
@@ -171,9 +547,6 @@
     }
     snap(v) { this.x = this.t = v; this.v = 0; }
   }
-
-  let uid = 0;
-
 
   const sheets = new Map();
   const canAdopt = (() => {
@@ -192,7 +565,7 @@
   };
 
   const BASE = `
-:host{--ink:#000;--muted:var(--ink);--tint:var(--ink);--tint-dur:.22s;--tint-ease:ease;display:block;position:relative;-webkit-tap-highlight-color:transparent;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;color:var(--ink)}
+:host{--ink:#000;--muted:var(--ink);--tint:var(--ink);display:block;position:relative;-webkit-tap-highlight-color:transparent;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;color:var(--ink)}
 @supports (color:light-dark(#000,#fff)){:host{--ink:light-dark(#000,#fff)}}
 :host([theme=light]){color-scheme:light}
 :host([theme=dark]){color-scheme:dark}
@@ -201,46 +574,33 @@
 svg{display:block;overflow:visible}
 button{all:unset;box-sizing:border-box;cursor:pointer}
 .track,button,.seg{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-.liq{position:absolute;inset:-28px;pointer-events:none;z-index:0}
-.liq>svg,.liq>.gl{position:absolute;inset:0;width:100%;height:100%}
-.sh{color:rgb(0 0 0/.13)}
-.hl{fill:none;stroke:rgb(0 0 0/.085);stroke-width:1.2}
-.rim>path{fill:none;stroke:currentColor;stroke-width:2}
-.gl{background:rgb(250 250 252/.6);-webkit-backdrop-filter:blur(14px) saturate(1.9);backdrop-filter:blur(14px) saturate(1.9);overflow:hidden;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
-.glow{position:absolute;inset:0;background:radial-gradient(90px circle at var(--hx,50%) var(--hy,50%),rgb(255 255 255/.8),transparent);opacity:var(--g,0)}
-.rim{color:rgb(255 255 255/.95);-webkit-mask:linear-gradient(#000,rgb(0 0 0/.35) 55%,rgb(0 0 0/.75));mask:linear-gradient(#000,rgb(0 0 0/.35) 55%,rgb(0 0 0/.75))}
-.lens{background:rgb(255 255 255/.12)}
-@supports (color:light-dark(#000,#fff)){
-.sh{color:light-dark(rgb(0 0 0/.13),rgb(0 0 0/.5))}
-.hl{stroke:light-dark(rgb(0 0 0/.085),rgb(255 255 255/.07))}
-.gl{background:light-dark(rgb(250 250 252/.6),rgb(30 30 33/.55))}
-.glow{background:radial-gradient(90px circle at var(--hx,50%) var(--hy,50%),light-dark(rgb(255 255 255/.8),rgb(255 255 255/.2)),transparent)}
-.rim{color:light-dark(rgb(255 255 255/.95),rgb(255 255 255/.32))}
-.lens{background:light-dark(rgb(255 255 255/.12),rgb(255 255 255/.05));--lens-edge:light-dark(rgb(0 0 0/.16),rgb(255 255 255/.24))}
-}
+.liq{position:absolute;inset:-${MARGIN}px;pointer-events:none;z-index:0}
+.gl{position:absolute;inset:0;background:rgb(250 250 252/.6);-webkit-backdrop-filter:blur(14px) saturate(1.9);backdrop-filter:blur(14px) saturate(1.9);-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.gx{position:absolute;left:0;top:0;width:100%;height:100%;display:none}
+@supports (color:light-dark(#000,#fff)){.gl{background:light-dark(rgb(250 250 252/.6),rgb(30 30 33/.55))}}
 .fg{position:relative;z-index:1}
-.track{position:relative;display:flex;height:100%;touch-action:none;cursor:pointer;outline:none}
-.ind,.lens{position:absolute;left:0;top:0;width:0;height:0;border-radius:999px;pointer-events:none;contain:layout style}
+.track{position:relative;display:flex;height:100%;touch-action:none;cursor:pointer;outline:none;border-radius:999px}
+.track:focus-visible{box-shadow:0 0 0 2px var(--focus,#0a84ff)}
+.ind,.lens{position:absolute;left:0;top:0;width:0;height:0;border-radius:999px;corner-shape:superellipse(${Math.log2(SQ_N).toFixed(3)});pointer-events:none}
 .ind{z-index:0;background:var(--bar-tint);opacity:calc(1 - var(--lift,0))}
-.lens{z-index:2;opacity:var(--lift,0);visibility:hidden;box-shadow:inset 0 0 0 1px var(--lens-edge,rgb(0 0 0/.16)),inset 0 1.5px 1px rgb(255 255 255/.95),inset 0 -1px 1px rgb(255 255 255/.6),inset 0 12px 12px -12px rgb(0 0 0/.14),inset 3px 0 3px -1px var(--rim-a,rgb(255 90 170/.14)),inset -3px 0 3px -1px var(--rim-b,rgb(70 180 255/.16)),0 6px 18px rgb(0 0 0/.12)}
-:host([dispersion=warm]) .lens{--rim-a:rgb(255 175 70/.16);--rim-b:rgb(255 125 60/.14)}
+.lens{z-index:2;opacity:var(--lift,0);visibility:hidden;background:rgb(255 255 255/.12);box-shadow:inset 0 0 0 1px rgb(0 0 0/.16),inset 0 1.5px 1px rgb(255 255 255/.95),0 6px 18px rgb(0 0 0/.12)}
 .lens.on{visibility:visible;-webkit-backdrop-filter:saturate(1.4) brightness(1.05);backdrop-filter:saturate(1.4) brightness(1.05)}
-.lens.on.refract{-webkit-backdrop-filter:var(--rf) saturate(1.4) brightness(1.05);backdrop-filter:var(--rf) saturate(1.4) brightness(1.05)}
 .seg{position:relative;z-index:1;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:999px;outline:none;white-space:nowrap}
-.seg span{max-width:100%;padding:0 3px;overflow:hidden;text-overflow:ellipsis}
+.seg .lb{max-width:100%;padding:0 3px;overflow:hidden;text-overflow:ellipsis}
 .dual{position:relative;display:grid}
 .layer{position:absolute;inset:0;display:flex;pointer-events:none}
-.base{z-index:1}
-.hi{z-index:1;color:var(--tint)}
+.base,.hi{z-index:1}
+.hi{color:var(--tint)}
 .dual>span{grid-area:1/1;display:grid}
 .base .dual>.f,.hi .dual>.o{display:none}
 :host([symbol-variant=fill]) .base .dual>.f{display:grid}:host([symbol-variant=fill]) .base .dual>.o{display:none}
 :host([symbol-variant=outline]) .hi .dual>.o{display:grid}:host([symbol-variant=outline]) .hi .dual>.f{display:none}
 :host([variant=overlay]) .hi .seg{opacity:0;transition:opacity .25s ease-in-out}
 :host([variant=overlay]) .hi .seg.on{opacity:1}
-:host([no-selection]) .ind,:host([no-selection]) .hi{visibility:hidden}
-.track:focus-visible .base .seg.on{box-shadow:inset 0 0 0 2px var(--focus,#0a84ff)}
-.defs{position:absolute;width:0;height:0;overflow:hidden}
+.webgl .gx{display:block}
+.webgl .gl{background:transparent}
+.webgl .layer{opacity:0}
+.webgl .ind,.webgl .lens{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01s!important}}
 `;
 
@@ -248,7 +608,6 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 :host{padding-bottom:var(--safe-bottom,env(safe-area-inset-bottom,0px))}
 :host([fixed]){position:fixed;left:0;right:0;bottom:0;z-index:50}
 :host{--h:55px;--pad:20px;--tint:#0a84ff;--bar-tint:rgb(142 142 147/.15)}
-:host([variant=overlay]) .row{--tint-dur:.25s;--tint-ease:ease-in-out}
 .edge{position:absolute;left:0;right:0;top:-34px;bottom:0;pointer-events:none;-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);-webkit-mask:linear-gradient(transparent,#000 55%);mask:linear-gradient(transparent,#000 55%);background:linear-gradient(transparent,rgb(255 255 255/.55))}
 @supports (color:light-dark(#000,#fff)){.edge{background:linear-gradient(transparent,light-dark(rgb(255 255 255/.55),rgb(0 0 0/.55)))}}
 :host(:not([scroll-edge])) .edge{display:none}
@@ -258,8 +617,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 .base .seg{color:var(--muted)}
 .hi .seg{color:var(--tint)}
 .seg svg{width:var(--seg-icon,21px);height:var(--seg-icon,21px)}
-.seg span{font-size:var(--seg-size,10px);font-weight:var(--seg-weight,500);line-height:var(--seg-lh,12px);letter-spacing:var(--seg-ls,.005em)}
-.act{flex:none;width:var(--h);height:var(--h);display:grid;place-items:center;color:var(--ink)}
+.seg .lb{font-size:var(--seg-size,10px);font-weight:var(--seg-weight,500);line-height:var(--seg-lh,12px);letter-spacing:var(--seg-ls,.005em)}
+.act{flex:none;position:relative;z-index:2;touch-action:none;width:var(--h);height:var(--h);border-radius:50%;display:grid;place-items:center;color:var(--ink)}
 .act .ai{grid-area:1/1;display:grid;transition:filter .55s cubic-bezier(.32,.72,0,1),opacity .55s cubic-bezier(.32,.72,0,1)}
 .act .ai:not(.on){filter:blur(10px);opacity:0}
 .act svg{width:22px;height:22px}
@@ -279,22 +638,22 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 .seg{gap:4px;color:var(--ink)}
 .seg svg{width:21px;height:21px}
 .seg .ic{height:25px;display:grid;place-items:center}
-.seg span{font-size:11px;font-weight:400;line-height:13px;letter-spacing:.06px}
-.pw{position:relative;z-index:1;flex:none;width:64px;height:64px}
-.pb{width:64px;height:64px;display:grid;place-items:center;color:var(--ink);touch-action:none;transition:transform .5s cubic-bezier(.32,.72,0,1),opacity .2s}
+.seg .lb{font-size:11px;font-weight:400;line-height:13px;letter-spacing:.06px}
+.pw{position:relative;z-index:2;flex:none;width:64px;height:64px}
+.pb{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;color:var(--ink);touch-action:none;transition:transform .5s cubic-bezier(.32,.72,0,1),opacity .2s}
 .pb svg{width:27px;height:27px}
 .pb:focus-visible{outline:2px solid var(--focus,#0a84ff);outline-offset:3px}
 :host([open]) .pb{opacity:0;transform:scale(.85)}
 .scrim{position:absolute;inset:-4000px;display:none;z-index:9}
 :host([open]) .scrim{display:block}
-.pop{position:absolute;z-index:10;right:0;bottom:0;min-width:250px;border-radius:34px;transform-origin:calc(100% - 32px) calc(100% - 32px);transform:scale(.26);opacity:0;pointer-events:none;background:rgb(255 255 255/.8);-webkit-backdrop-filter:blur(30px) saturate(2);backdrop-filter:blur(30px) saturate(2);box-shadow:inset 0 1px .5px rgb(255 255 255/.95),inset 0 0 0 .5px rgb(0 0 0/.06),0 24px 60px rgb(0 0 0/.18),0 2px 6px rgb(0 0 0/.08);transition:transform .34s cubic-bezier(.32,.72,0,1),opacity .2s ease .06s}
+.pop{position:absolute;z-index:10;right:0;bottom:0;min-width:250px;border-radius:34px;corner-shape:superellipse(1.5);transform-origin:calc(100% - 32px) calc(100% - 32px);transform:scale(.26);opacity:0;pointer-events:none;background:rgb(255 255 255/.8);-webkit-backdrop-filter:blur(30px) saturate(2);backdrop-filter:blur(30px) saturate(2);box-shadow:inset 0 1px .5px rgb(255 255 255/.95),inset 0 0 0 .5px rgb(0 0 0/.06),0 24px 60px rgb(0 0 0/.18),0 2px 6px rgb(0 0 0/.08);transition:transform .34s cubic-bezier(.32,.72,0,1),opacity .2s ease .06s}
 @supports (color:light-dark(#000,#fff)){.pop{background:light-dark(rgb(255 255 255/.8),rgb(38 38 41/.8));box-shadow:inset 0 1px .5px light-dark(rgb(255 255 255/.95),rgb(255 255 255/.22)),inset 0 0 0 .5px light-dark(rgb(0 0 0/.06),rgb(255 255 255/.12)),0 24px 60px light-dark(rgb(0 0 0/.18),rgb(0 0 0/.55)),0 2px 6px rgb(0 0 0/.08)}}
 :host([open]) .pop{transform:none;opacity:1;pointer-events:auto;transition:transform .55s cubic-bezier(.34,1.3,.5,1),opacity .16s ease}
 @supports (transition-timing-function:linear(0,1)){:host([open]) .pop{transition:transform .55s linear(0,.07 3%,.26 7%,.55 13%,.8 19%,.96 25%,1.05 31%,1.08 37%,1.07 43%,1.03 52%,1 63%,.993 75%,1),opacity .16s ease}}
 .cnt{opacity:0;filter:blur(8px);transition:opacity .15s,filter .2s}
 :host([open]) .cnt{opacity:1;filter:none;transition:opacity .22s ease .08s,filter .35s ease .05s}
 .menu{display:flex;flex-direction:column;gap:8px;padding:16px 12px}
-.mi{display:flex;align-items:center;gap:18px;padding:10px 14px;border-radius:22px;font-size:20px;letter-spacing:-.2px;color:var(--ink);transition:background .15s,transform .2s cubic-bezier(.32,.72,0,1),opacity .15s}
+.mi{display:flex;align-items:center;gap:18px;padding:10px 14px;border-radius:22px;corner-shape:superellipse(1.5);font-size:20px;letter-spacing:-.2px;color:var(--ink);transition:background .15s,transform .2s cubic-bezier(.32,.72,0,1),opacity .15s}
 .mi:hover,.mi:focus-visible,.mi.hot{background:rgb(0 0 0/.06)}
 @supports (color:light-dark(#000,#fff)){.mi:hover,.mi:focus-visible,.mi.hot{background:light-dark(rgb(0 0 0/.06),rgb(255 255 255/.1))}}
 .mi.hot{transform:scale(1.03)}
@@ -304,6 +663,23 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 `;
 
   const motionMQ = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  const darkMQ = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+  // Тема страницы может переключаться не системой, а самим приложением (data-theme, класс,
+  // color-scheme в style на <html> или <body>). Следим за этим одним наблюдателем на все бары,
+  // иначе бар остаётся в старой теме: тёмная тонировка, тень и белые подписи на светлом фоне.
+  const themeBars = new Set();
+  let themeMO = null;
+  const watchTheme = (el) => {
+    themeBars.add(el);
+    if (themeMO || typeof MutationObserver !== 'function') return;
+    themeMO = new MutationObserver(() => themeBars.forEach((b) => b._onScheme()));
+    const opts = { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-mode', 'data-color-scheme', 'theme'] };
+    [document.documentElement, document.body].forEach((n) => n && themeMO.observe(n, opts));
+  };
+  const unwatchTheme = (el) => {
+    themeBars.delete(el);
+    if (!themeBars.size && themeMO) { themeMO.disconnect(); themeMO = null; }
+  };
 
   class LiquidSegments extends HTMLElement {
     constructor() {
@@ -313,20 +689,32 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       this._i = 0;
       this._drag = null;
       this._ready = false;
-      this._id = `lg${++uid}`;
       this._s = {
         pos: new Spring(0, 300, 24),
-        lift: new Spring(0, 420, 28),
+        lift: new Spring(0, 420, 26),
         st: new Spring(0, 500, 40),
         gb: new Spring(0, 360, 24),
         gt: new Spring(0, 360, 24),
+        // Растяжение стеклянной кнопки за пальцем (как .interactive() в iOS): недодемпфированные
+        // пружины — после отпускания кнопка возвращается с небольшим отскоком.
+        bx: new Spring(0, 320, 15),
+        by: new Spring(0, 320, 15),
         vis: new Spring(1, 300, 26),
         oy: new Spring(0, 420, 30),
-        sy: new Spring(0, 500, 40),
       };
+      this._w = [];
+      this._gp = { x: 0, y: 0 };
+      this._tc = [];
       this._raf = 0;
       this._last = 0;
       this._ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { this._geo = null; this._onResize && this._onResize(); this._kick(); }) : null;
+      // Пересчёт цветов только если они правда поменялись (смена класса на <body> бывает часто).
+      this._onScheme = () => {
+        if (!this._ready) return;
+        const k = this._schemeKey$();
+        if (k === this._schemeKey) return;
+        this._texDirty = true; this._last$ = {}; this._kick();
+      };
     }
 
     get tabs() { return this._tabs.slice(); }
@@ -348,6 +736,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     connectedCallback() {
+      if (darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', this._onScheme);
+      watchTheme(this);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { this._geo = null; this._texDirty = true; this._kick(); });
       this._upgrade('actions');
       this._upgrade('value');
       if (Object.prototype.hasOwnProperty.call(this, 'tabs')) { this._upgrade('tabs'); return; }
@@ -358,18 +749,26 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     disconnectedCallback() {
+      if (darkMQ && darkMQ.removeEventListener) darkMQ.removeEventListener('change', this._onScheme);
+      unwatchTheme(this);
       this._ro && this._ro.disconnect();
       cancelAnimationFrame(this._raf);
       this._raf = 0;
       clearTimeout(this._lt);
       this._drag = null;
+      this._release();
     }
 
     attributeChangedCallback(name, oldV, newV) {
       if (oldV === newV || !this._ready || this._mute) return;
       if (name === 'value') this._sync();
       else if (name === 'tabs') { try { this.tabs = JSON.parse(newV); } catch (e) {} }
-      else this._attr(name);
+      else {
+        this._geo = null;
+        this._texDirty = true;
+        this._last$ = {};
+        this._attr(name);
+      }
     }
 
     _silent(fn) { this._mute = true; try { fn(); } finally { this._mute = false; } }
@@ -380,15 +779,21 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     _liquidHTML() {
-      const id = this._id;
-      return `
-<div class="liq" aria-hidden="true">
-  <svg class="sh"><defs><filter id="${id}s" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur in="SourceAlpha" stdDeviation="9"/><feOffset dy="6" result="b"/><feFlood flood-color="currentColor"/><feComposite in2="b" operator="in" result="c"/><feComposite in="c" in2="SourceAlpha" operator="out"/></filter></defs><path class="p" filter="url(#${id}s)"/></svg>
-  <svg class="hl"><path class="p"/></svg>
-  <div class="gl"><div class="glow"></div></div>
-  <svg class="rim"><defs><clipPath id="${id}c"><path class="p"/></clipPath></defs><path class="p" clip-path="url(#${id}c)"/></svg>
-</div>
-<svg class="defs" aria-hidden="true"><filter id="${id}l" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="100" height="50" color-interpolation-filters="sRGB">${lensFilter(this.getAttribute('dispersion'))}</filter></svg>`;
+      return '<div class="liq" aria-hidden="true"><div class="gl"></div><canvas class="gx"></canvas></div>';
+    }
+
+    // Повторная сборка (смена вкладок на лету): оставляем прежний канвас и WebGL-контекст, а не создаём новые.
+    // Иначе каждая смена вкладок оставляет «мёртвый» контекст до сборки мусора, а у браузера их предел (16):
+    // на старте приложения с несколькими барами их набиралось 14, и самые старые бары теряли WebGL.
+    _keepGL() {
+      this._reuse = this._glx && this._cv && this._glx.gl && !this._glx.gl.isContextLost() ? { cv: this._cv, glx: this._glx } : null;
+      this._glx = null;
+    }
+
+    _release() {
+      if (!this._glx) return;
+      try { const ext = this._glx.gl.getExtension('WEBGL_lose_context'); ext && ext.loseContext(); } catch (e) {}
+      this._glx = null;
     }
 
     _wire(bar, track, btn, geoBtn) {
@@ -396,8 +801,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       this._row = sr.querySelector('.row');
       this._liq = sr.querySelector('.liq');
       this._gl = sr.querySelector('.gl');
-      this._glow = sr.querySelector('.glow');
-      this._paths = [...sr.querySelectorAll('.liq .p')];
+      this._cv = sr.querySelector('.gx');
       this._ind = sr.querySelector('.ind');
       this._lens = sr.querySelector('.lens');
       this._segs = [...sr.querySelectorAll('.base .seg')];
@@ -406,51 +810,117 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       this._barEl = bar;
       this._track = track;
       this._btn = geoBtn || btn;
+      this._btnIc = [...btn.children];
       this._drag = null;
       clearTimeout(this._lt);
       const sp = this._s;
       sp.pos.k = 300; sp.pos.c = 24;
-      for (const k of ['lift', 'st', 'gb', 'gt', 'oy', 'sy']) sp[k].snap(0);
+      for (const k of ['lift', 'st', 'gb', 'gt', 'oy']) sp[k].snap(0);
+      const sel = this._index();
+      this._w = this._tabs.map((t, k) => (k === sel ? 1 : 0));
       this._geo = null;
+      this._sig = '';
       this._last$ = {};
-      this._lite = this.getAttribute('quality') === 'lite';
-      this._slow = 0;
-      this._fe = sr.querySelector('.defs filter');
-      this._map = sr.querySelector('.defs .map');
-      this._dms = [...sr.querySelectorAll('.defs .dm')];
-      this._d = null;
-      this._mapKey = null;
-      if (canRefract) this._lens.style.setProperty('--rf', `url(#${this._id}l)`);
+      this._texDirty = true;
+      this._release();
+      if (this._reuse) { this._cv.replaceWith(this._reuse.cv); this._cv = this._reuse.cv; this._glx = this._reuse.glx; this._reuse = null; }
+      else this._glx = createGL(this._cv);
+      this._row.classList.toggle('webgl', !!this._glx);
+      const cv = this._cv;
+      if (!cv._glWired) { cv._glWired = true;
+      cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (cv !== this._cv) return; this._glx = null; this._row.classList.remove('webgl'); this._last$ = {}; this._kick(); });
+      cv.addEventListener('webglcontextrestored', () => { if (cv !== this._cv) return; this._glx = createGL(cv); this._row.classList.toggle('webgl', !!this._glx); this._texDirty = true; this._last$ = {}; this._geo = null; this._kick(); });
+      }
       this._bindTrack(track);
-      btn.addEventListener('pointerdown', (e) => { if (e.button > 0) return; this._geo = null; this._glowAt(e, true); this._s.gt.t = 1; this._kick(); });
-      ['pointerup', 'pointerleave', 'pointercancel', 'lostpointercapture'].forEach((ev) => btn.addEventListener(ev, () => { this._s.gt.t = 0; this._kick(); }));
+      // Стеклянная кнопка тянется за пальцем с сопротивлением (резина): чем дальше палец,
+      // тем сильнее держит. Сторона к пальцу вытягивается, поперёк кнопка чуть сплющивается.
+      const rub = (d, m) => Math.sign(d) * m * (1 - 1 / (1 + Math.abs(d) / 45));
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button > 0) return;
+        this._geo = null; this._glowAt(e); this._s.gt.t = 1;
+        this._bp = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        try { btn.setPointerCapture(e.pointerId); } catch (er) {}
+        this._kick();
+      });
+      btn.addEventListener('pointermove', (e) => {
+        const b = this._bp;
+        if (!b || b.id !== e.pointerId) return;
+        const m = (this._geo ? this._geo.btn.h : 55) * BTN_STRETCH;
+        this._s.bx.t = rub(e.clientX - b.x, m);
+        this._s.by.t = rub(e.clientY - b.y, m);
+        this._glowAt(e);
+        this._kick();
+      });
+      ['pointerup', 'pointerleave', 'pointercancel', 'lostpointercapture'].forEach((ev) => btn.addEventListener(ev, () => {
+        this._bp = null; this._s.gt.t = 0; this._s.bx.t = 0; this._s.by.t = 0; this._kick();
+      }));
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
       track.addEventListener('contextmenu', (e) => e.preventDefault());
       if (this._ro) { this._ro.disconnect(); this._ro.observe(this); }
       this._ready = true;
     }
 
-    _dispersion() {
-      if (!this._fe) return;
-      this._last$ = {};
-      this._fe.innerHTML = lensFilter(this.getAttribute('dispersion'));
-      this._map = this._fe.querySelector('.map');
-      this._dms = [...this._fe.querySelectorAll('.dm')];
-      this._mapKey = null;
-      this._kick();
-    }
-
-    _set(el, key, prop, v) {
-      if (this._last$[key] === v) return;
-      this._last$[key] = v;
-      el.style.setProperty(prop, v);
-    }
-
     _measure() {
       const L = this._liq.getBoundingClientRect();
       const rel = (el) => { const r = el.getBoundingClientRect(); return { x: r.left - L.left, y: r.top - L.top, w: r.width, h: r.height }; };
-      this._geo = { w: L.width, h: L.height, bar: rel(this._barEl), btn: rel(this._btn), tr: rel(this._track) };
+      const segs = this._segs.map((s) => {
+        const ic = [...s.querySelectorAll('.dual svg')].map(rel).find((r) => r.w > 0) || null;
+        const lb = s.querySelector('.lb');
+        return { ic, lb: lb ? rel(lb) : null, el: lb };
+      });
+      this._geo = { w: L.width, h: L.height, bar: rel(this._barEl), btn: rel(this._btn), tr: rel(this._track), segs };
+      if (this._inR) this._in = Math.round(this._geo.bar.h * this._inR * 2) / 2;
+      if (this._glx && L.width && L.height) {
+        const cap = this.getAttribute('quality') === 'lite' ? 1.5 : 3;
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), cap);
+        const W = Math.max(1, Math.round(L.width * dpr)), H = Math.max(1, Math.round(L.height * dpr));
+        if (W !== this._cv.width || H !== this._cv.height) { this._cv.width = W; this._cv.height = H; }
+        this._cv.style.width = `${W / dpr}px`;
+        this._cv.style.height = `${H / dpr}px`;
+        this._dpr = dpr;
+        const sig = `${W}x${H}|${segs.map((s) => [s.ic && s.ic.x, s.ic && s.ic.y, s.lb && s.lb.x, s.lb && s.lb.y, s.lb && s.lb.w].map((v) => f2(v || 0)).join(',')).join(';')}`;
+        if (sig !== this._sig) { this._sig = sig; this._texDirty = true; }
+      }
       return this._geo;
+    }
+
+    _buildTex() {
+      this._texDirty = false;
+      const glx = this._glx, g = this._geo;
+      if (!glx || !g) return;
+      const { gl } = glx;
+      const W = this._cv.width, H = this._cv.height, dpr = this._dpr;
+      const sv = this.getAttribute('symbol-variant');
+      const colors = [getComputedStyle(this._segs[0] || this).color, getComputedStyle(this._asegs[0] || this).color];
+      [false, true].forEach((hi, i) => {
+        const cv = this._tc[i] || (this._tc[i] = document.createElement('canvas'));
+        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const filled = hi ? sv !== 'outline' : sv === 'fill';
+        this._tabs.forEach((t, k) => {
+          const s = g.segs[k];
+          if (!s) return;
+          if (s.ic) drawIcon(ctx, iconFor(t, filled), s.ic, colors[i]);
+          if (s.lb && s.el) drawLabel(ctx, s.el, s.lb, colors[i]);
+        });
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, glx.tex[i]);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+      });
+      this._schemeKey = this._schemeKey$();
+      const ink = rgba(getComputedStyle(this).color);
+      this._col = {
+        pill: rgba(getComputedStyle(this._ind).backgroundColor),
+        dark: 0.2126 * ink[0] + 0.7152 * ink[1] + 0.0722 * ink[2] > 0.5 ? 1 : 0,
+      };
+    }
+
+    _schemeKey$() {
+      const c = (el) => (el ? getComputedStyle(el).color : '');
+      return `${c(this)}|${c(this._segs && this._segs[0])}|${c(this._asegs && this._asegs[0])}|${this._ind ? getComputedStyle(this._ind).backgroundColor : ''}`;
     }
 
     _var(prop, v) {
@@ -463,7 +933,10 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       if (!this._ready) return;
       this._i = this._index();
       this._s.pos.t = this._i;
-      if (instant) this._s.pos.snap(this._i);
+      if (instant) {
+        this._s.pos.snap(this._i);
+        this._w = this._tabs.map((t, k) => (k === this._i ? 1 : 0));
+      }
       this._asegs.forEach((s, k) => s.classList.toggle('on', k === this._i));
       this._segs.forEach((s, k) => {
         s.classList.toggle('on', k === this._i);
@@ -492,11 +965,10 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       }
     }
 
-    _glowAt(e, fresh) {
-      if (fresh || !this._liqR) this._liqR = this._liq.getBoundingClientRect();
-      const L = this._liqR;
-      this._glow.style.setProperty('--hx', `${e.clientX - L.left}px`);
-      this._glow.style.setProperty('--hy', `${e.clientY - L.top}px`);
+    _glowAt(e) {
+      const L = (this._drag && this._drag.l) || this._liq.getBoundingClientRect();
+      this._gp.x = e.clientX - L.left;
+      this._gp.y = e.clientY - L.top;
     }
 
     _bindTrack(track) {
@@ -529,7 +1001,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         if (Math.abs(s.pos.x - idx) > 0.3 || held < 220) {
           s.lift.t = 1;
           clearTimeout(this._lt);
-          this._lt = setTimeout(() => { s.lift.t = 0; this._kick(); }, Math.max(140, 280 - held));
+          this._lt = setTimeout(() => { s.lift.t = 0; this._kick(); }, Math.max(150, 300 - held));
         }
         this._select(idx, true);
         this._kick();
@@ -538,15 +1010,12 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         if (e.button > 0 || !n() || this._drag) return;
         try { track.setPointerCapture(e.pointerId); } catch (err) {}
         this._geo = null;
-        this._drag = null;
-        const r = track.getBoundingClientRect();
-        const at = segAt(e.clientX);
-        this._drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, t0: performance.now(), r };
-        this._glowAt(e, true);
+        this._drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, t0: performance.now(), r: track.getBoundingClientRect(), l: this._liq.getBoundingClientRect() };
+        this._glowAt(e);
         clearTimeout(this._lt);
         s.gb.t = 1;
         s.lift.t = 1;
-        s.pos.t = at;
+        s.pos.t = segAt(e.clientX);
         this._kick();
       });
       track.addEventListener('pointermove', (e) => {
@@ -560,8 +1029,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         if (d.moved) {
           s.pos.t = rawPos(e.clientX);
           s.oy.t = pullY(e.clientY - d.y);
-          this._kick();
         }
+        this._kick();
       });
       track.addEventListener('pointerup', (e) => end(e, false));
       track.addEventListener('pointercancel', (e) => end(e, true));
@@ -584,21 +1053,26 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       this._raf = 0;
       if (!this.isConnected) return;
       const s = this._s;
-      const raw = t - this._last;
-      const dt = clamp(raw / 1000, 0, 1 / 30);
+      const dt = clamp((t - this._last) / 1000, 0, 1 / 30);
       this._last = t;
-      if (!this._lite && canRefract && this.getAttribute('quality') !== 'high' && raw > 0) {
-        this._slow = raw > 24 ? this._slow + 1 : Math.max(0, this._slow - 1);
-        if (this._slow > 18) { this._lite = true; this._last$.refract = null; }
-      }
       let active = false;
+      const ov = this.getAttribute('variant') === 'overlay';
       if (motionMQ.matches) {
         Object.values(s).forEach((sp) => sp.snap(sp.t));
+        this._w = this._tabs.map((x, k) => (k === this._i ? 1 : 0));
       } else {
         const lifted = clamp(s.lift.x, 0, 1);
         s.st.t = this._drag && this._drag.moved ? clamp(Math.abs(s.pos.v) * 0.035, 0, 0.22) * lifted : 0;
-        s.sy.t = this._drag && this._drag.moved ? clamp(Math.abs(s.oy.v) * 0.0009, 0, 0.12) * lifted : 0;
         for (let i = 0; i < 2; i++) Object.values(s).forEach((sp) => { if (sp.step(dt / 2)) active = true; });
+        if (ov) {
+          const a = 1 - Math.exp(-dt / 0.07);
+          this._w = this._tabs.map((x, k) => {
+            const target = k === this._i ? 1 : 0, w = this._w[k] == null ? target : this._w[k];
+            if (Math.abs(target - w) < 0.003) return target;
+            active = true;
+            return w + (target - w) * a;
+          });
+        }
       }
       this._paint();
       if (active || this._drag) this._raf = requestAnimationFrame((tt) => this._loop(tt));
@@ -607,17 +1081,122 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     _paint() {
       const g = this._geo || this._measure();
       if (!g.w || !g.h) { this._geo = null; return; }
-      const s = this._s, n = Math.max(this._tabs.length, 1), tr = g.tr, inset = this._in;
-      const segW = Math.max(0, (tr.w - 2 * inset) / n), baseH = Math.max(0, tr.h - 2 * inset);
+      if (this._glx && this._texDirty) this._buildTex();
+      const s = this._s, n = Math.max(this._tabs.length, 1), tr = g.tr, inset = this._in, bar = g.bar;
+      const segW = Math.max(0, (tr.w - 2 * inset) / n);
       const x = s.pos.x;
       let vis = x, eL = 0, eR = 0;
       if (x < 0) { const o = rubber(-x); vis = -o; eL = o * segW * 0.6; }
       else if (x > n - 1) { const o = rubber(x - n + 1); vis = n - 1 + o; eR = o * segW * 0.6; }
-      const lift = Math.max(0, s.lift.x), st = s.st.x, sy = s.sy.x;
+      const lift = clamp(s.lift.x, 0, 1.2), L01 = clamp(lift, 0, 1), st = s.st.x;
       const pullMax = tr.h * 0.26, q = pullMax ? clamp(s.oy.x / pullMax, -1.3, 1.3) : 0, aq = Math.abs(q);
-      const sc = 1 + 0.25 * lift;
-      const w = segW * sc * (1 + st) * (1 - sy * 0.35) * (1 - 0.09 * aq), h = baseH * sc * (1 - st * 0.35) * (1 + sy) * (1 + 0.15 * aq);
-      const left = inset + vis * segW + segW / 2 - w / 2, top = tr.h / 2 + s.oy.x - h / 2;
+      const jx = q < 0 ? 1 - 0.06 * aq : 1 + 0.03 * aq, jy = q < 0 ? 1 + 0.1 * aq : 1 - 0.05 * aq;
+      const ox = bar.x + bar.w / 2, oy = bar.y + bar.h;
+      const J = (r) => ({ x: ox + (r.x - ox) * jx, y: oy + (r.y - oy) * jy, w: r.w * jx, h: r.h * jy });
+      const restH = Math.max(0, tr.h - 2 * inset), liftH = bar.h * LIFT_H;
+      const lh = mix(restH, liftH, lift) * (1 - 0.3 * st);
+      const lw = mix(segW, Math.max(segW * LIFT_W, liftH * DROP_AR), lift) * (1 + st);
+      const lcx = tr.x + inset + vis * segW + segW / 2, lcy = tr.y + tr.h / 2;
+      const Lu = { x: lcx - lw / 2, y: lcy - lh / 2, w: lw, h: lh };
+      const Lr = J(Lu);
+      const B = J({ x: bar.x - eL, y: bar.y, w: bar.w + eL + eR, h: bar.h });
+      const btn = g.btn, gt = s.gt.x, v = clamp(s.vis.x, 0, 1.2), bt = 3 * gt;
+      // Растяжение кнопки: вытягивается к пальцу на |r|, поперёк сплющивается на четверть этого,
+      // центр смещается к пальцу на половину растяжения (ближняя к пальцу сторона уходит дальше).
+      const rx = s.bx.x, ry = s.by.x, ax = Math.abs(rx), ay = Math.abs(ry);
+      const Cw = Math.max(((btn.w + 2 * bt) + ax - ay * 0.25) * v, 0), Ch = Math.max(((btn.h + 2 * bt) + ay - ax * 0.25) * v, 0);
+      const C = { x: btn.x + btn.w / 2 + rx / 2 - Cw / 2, y: btn.y + btn.h / 2 + ry / 2 - Ch / 2, w: Cw, h: Ch };
+      if (this._btnIc) {
+        const tf = ax + ay > 0.05 ? `translate(${f2(rx * 0.35)}px,${f2(ry * 0.35)}px)` : '';
+        if (tf !== this._last$.btf) { this._last$.btf = tf; this._btnIc.forEach((el) => { el.style.transform = tf; }); }
+      }
+      const hasC = v > 0.04 && C.w > 0.5 && btn.w > 0;
+      const union = L01 > 0.01;
+      const pieces = [];
+      let br = null;
+      // Перемычка бар↔кнопка: только пока кнопка на одной высоте с баром (если её тянут вверх
+      // или вниз, перемычка рвётся). Торец кнопки — её ближний к бару полукруг (кнопка может
+      // быть растянута в капсулу). Половины перекрываются на 1 px, чтобы по шву не было линии.
+      const r2 = Math.min(C.w, C.h) / 2;
+      if (hasC && C.x > B.x && Math.abs(C.y + C.h / 2 - (B.y + B.h / 2)) < 1) {
+        const r1 = B.h / 2, cy = B.y + r1;
+        const fl = fillet(B.x + B.w - r1, r1, C.x + r2, r2, this._spacing);
+        if (fl) {
+          const w = Math.max(0, fl.t2x - fl.t1x);
+          br = { Fx: fl.Fx, cy, Fy: fl.Fy, Rn: fl.Rn, t1x: fl.t1x, t2x: fl.t2x };
+          pieces.push({ cx: fl.Fx, cy: cy - fl.Fy, r: fl.Rn, x: fl.t1x, y: cy - fl.Fy, w, h: fl.Fy + 1 });
+          pieces.push({ cx: fl.Fx, cy: cy + fl.Fy, r: fl.Rn, x: fl.t1x, y: cy - 1, w, h: fl.Fy + 1 });
+        }
+      }
+      // Маска размытого стекла — простое объединение фигур (плашка, перемычка, кнопка, капля),
+      // только целые слои: без clip-path (мерцал) и без вычитаний (давали швы).
+      // Форма плашки под каплей искажается в шейдере: её тонировка и край проходят
+      // через ту же функцию преломления, что и иконки.
+      const layers = [];
+      capLayers(B, layers);
+      for (const f of pieces) layers.push([`radial-gradient(circle ${f2(f.r)}px at ${f2(f.cx - f.x)}px ${f2(f.cy - f.y)}px,transparent calc(${f2(f.r)}px - .5px),#000 calc(${f2(f.r)}px + .5px))`, f.x, f.y, f.w, f.h]);
+      if (union) capLayers(Lr, layers);
+      if (hasC) capLayers(C, layers);
+      const mk = layers.map((l) => `${l[0]}|${l[5] || ''}:${f2(l[1])},${f2(l[2])},${f2(l[3])},${f2(l[4])}`).join(';');
+      if (mk !== this._last$.mk) {
+        this._last$.mk = mk;
+        const top = layers.slice().reverse();
+        const ops = top.map((l) => l[5] || 'add');
+        const WK = { add: 'source-over', intersect: 'source-in' };
+        const st$ = this._gl.style;
+        st$.webkitMaskImage = st$.maskImage = top.map((l) => l[0]).join(',');
+        st$.webkitMaskPosition = st$.maskPosition = top.map((l) => `${f2(l[1])}px ${f2(l[2])}px`).join(',');
+        st$.webkitMaskSize = st$.maskSize = top.map((l) => `${f2(l[3])}px ${f2(l[4])}px`).join(',');
+        st$.maskComposite = ops.join(',');
+        st$.webkitMaskComposite = ops.map((o) => WK[o]).join(',');
+      }
+      if (this._glx) this._draw({ B, br, Lr, C: hasC ? C : null, pieces, lift: L01, union, jx, jy, ox, oy, tr, segW, n });
+      else this._fallback(Lu, L01, tr);
+    }
+
+    _draw(f) {
+      const { gl, u } = this._glx;
+      const W = this._cv.width, H = this._cv.height, dpr = this._dpr || 1;
+      const col = this._col || { pill: [0.56, 0.56, 0.58, 0.15], dark: 0 };
+      gl.viewport(0, 0, W, H);
+      gl.uniform2f(u.uRes, W / dpr, H / dpr);
+      gl.uniform1f(u.uDpr, dpr);
+      gl.uniform4f(u.uBar, f.B.x, f.B.y, f.B.w, f.B.h);
+      // Тонировка стекла (раньше была фоном .gl в CSS): теперь её рисует шейдер, чтобы капля её преломляла.
+      // Тёмная тема — светло-серая дымка, как стекло iOS на тёмном (светлее чёрной страницы),
+      // поэтому «таблетка» (страница) в капле тёмная, а стекло вокруг неё серое.
+      const tc = col.dark ? [96, 96, 102, 0.42] : [250, 250, 252, 0.6];
+      gl.uniform4f(u.uTint, (tc[0] / 255) * tc[3], (tc[1] / 255) * tc[3], (tc[2] / 255) * tc[3], tc[3]);
+      gl.uniform4f(u.uLens, f.Lr.x, f.Lr.y, Math.max(f.Lr.w, 0.01), Math.max(f.Lr.h, 0.01));
+      gl.uniform1f(u.uLensE, 1 + (LENS_E - 1) * f.lift);
+      if (f.C) gl.uniform4f(u.uBtn, f.C.x, f.C.y, f.C.w, f.C.h);
+      else gl.uniform4f(u.uBtn, 0, 0, 0, 0);
+      gl.uniform4f(u.uJ, f.jx, f.jy, f.ox, f.oy);
+      const br = f.br;
+      gl.uniform4f(u.uBrA, br ? br.Fx : 0, br ? br.cy : 0, br ? br.Fy : 0, br ? br.Rn : 0);
+      gl.uniform4f(u.uBrB, br ? br.t1x : 0, br ? br.t2x : 0, br ? 1 : 0, 0);
+      gl.uniform1f(u.uLift, f.lift);
+      gl.uniform1f(u.uUnion, f.union ? 1 : 0);
+      const lite = this.getAttribute('quality') === 'lite', dm = this.getAttribute('dispersion');
+      gl.uniform1f(u.uMag, MAG);
+      gl.uniform2f(u.uEdge, EDGE_W, EDGE_K);
+      gl.uniform1f(u.uLip, EDGE_LIP);
+      gl.uniform1f(u.uDisp, lite || dm === 'none' ? 0 : DISP);
+      gl.uniform1f(u.uWarm, dm === 'warm' ? 1 : 0);
+      gl.uniform1f(u.uDark, col.dark);
+      gl.uniform4f(u.uPill, col.pill[0], col.pill[1], col.pill[2], col.pill[3]);
+      gl.uniform3f(u.uGlow, this._gp.x, this._gp.y, clamp(Math.max(this._s.gb.x, this._s.gt.x), 0, 1));
+      const ov = this.getAttribute('variant') === 'overlay';
+      gl.uniform4f(u.uSeg, f.tr.x + this._in, Math.max(f.segW, 1), f.n, ov ? 1 : 0);
+      const Wt = this._glx.W;
+      Wt.fill(0);
+      for (let k = 0; k < Math.min(8, this._w.length); k++) Wt[k] = this._w[k];
+      gl.uniform1fv(u.uW, Wt);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    _fallback(Lu, lift, tr) {
+      const left = Lu.x - tr.x, top = Lu.y - tr.y, w = Lu.w, h = Lu.h;
       const box = `${f2(left)},${f2(top)},${f2(w)},${f2(h)}`;
       if (box !== this._last$.box) {
         this._last$.box = box;
@@ -629,72 +1208,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         }
         this._actL.style.clipPath = this.getAttribute('variant') === 'overlay' ? 'none' : `inset(${f2(top)}px ${f2(tr.w - left - w)}px ${f2(tr.h - top - h)}px ${f2(left)}px round ${f2(Math.min(h, w) / 2)}px)`;
       }
-      const liftC = clamp(lift, 0, 1);
-      this._set(this._track, 'lift', '--lift', liftC.toFixed(2));
-      const on = liftC > 0.01, refract = on && canRefract && !this._lite;
-      if (on !== this._last$.on) { this._last$.on = on; this._lens.classList.toggle('on', on); }
-      if (refract !== this._last$.refract) { this._last$.refract = refract; this._lens.classList.toggle('refract', refract); }
-      if (refract) {
-        const W = Math.max(1, Math.round(w)), H = Math.max(1, Math.round(h));
-        const S = Math.round(2 * MAP_K * (Math.min(w, h) / 2) * 2) / 2;
-        if (W !== this._last$.W || H !== this._last$.H) {
-          this._last$.W = W; this._last$.H = H;
-          this._fe.setAttribute('width', W); this._fe.setAttribute('height', H);
-          this._map.setAttribute('width', W); this._map.setAttribute('height', H);
-        }
-        if (S !== this._last$.S) {
-          this._last$.S = S;
-          for (const el of this._dms) el.setAttribute('scale', f2(S * Number(el.dataset.k)));
-        }
-        const key = Math.max(0.6, Math.round((w / h) * 5) / 5);
-        if (key !== this._mapKey) {
-          this._mapKey = key;
-          const u = lensMap(key);
-          this._map.setAttribute('href', u);
-          this._map.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', u);
-        }
-      }
-      const bar = g.bar, btn = g.btn;
-      const gb = s.gb.x, gt = s.gt.x, v = clamp(s.vis.x, 0, 1.2);
-      const bx = 7 * gb, by = 2 * gb;
-      const B = { x: bar.x - bx - eL, y: bar.y - by, w: bar.w + 2 * bx + eL + eR, h: bar.h + 2 * by };
-      if (aq > 0.001) {
-        const kw = q < 0 ? 1 - 0.045 * aq : 1 + 0.04 * aq, kh = q < 0 ? 1 + 0.08 * aq : 1 - 0.07 * aq;
-        const cxB = B.x + B.w / 2, cyB = B.y + B.h / 2 + s.oy.x * (q < 0 ? 0.3 : 0.18);
-        B.w *= kw; B.h *= kh; B.x = cxB - B.w / 2; B.y = cyB - B.h / 2;
-      }
-      const bt = 4 * gt;
-      const Cw = (btn.w + 2 * bt) * v, Ch = (btn.h + 2 * bt) * v;
-      const C = { x: btn.x + btn.w / 2 - Cw / 2, y: btn.y + btn.h / 2 - Ch / 2, w: Cw, h: Ch };
-      const layers = [];
-      let d = '';
-      const hasB = B.w > 0 && B.h > 0, hasC = v > 0.04 && C.w > 0.5 && btn.w > 0;
-      if (hasB) capLayers(B.x, B.y, B.w, B.h, layers);
-      if (hasC) capLayers(C.x, C.y, C.w, C.h, layers);
-      const r1 = B.h / 2, r2 = C.h / 2, cy = (B.y + r1 + C.y + r2) / 2, ax = B.x + B.w - r1, bcx = C.x + C.w / 2;
-      const fl = hasB && hasC && C.x > B.x ? fillet(ax, r1, bcx, r2, this._spacing) : null;
-      if (fl) {
-        const x0 = fl.t1x, ww = Math.max(0, fl.t2x - fl.t1x), hx = fl.Fx - x0, Rn = fl.Rn;
-        layers.push([`radial-gradient(circle ${f2(Rn)}px at ${f2(hx)}px 0px,transparent calc(${f2(Rn)}px - .5px),#000 calc(${f2(Rn)}px + .5px))`, x0, cy - fl.Fy, ww, fl.Fy]);
-        layers.push([`radial-gradient(circle ${f2(Rn)}px at ${f2(hx)}px 100%,transparent calc(${f2(Rn)}px - .5px),#000 calc(${f2(Rn)}px + .5px))`, x0, cy, ww, fl.Fy]);
-        const ty1 = cy - fl.t1y, ty2 = cy - fl.t2y, by1 = cy + fl.t1y, by2 = cy + fl.t2y, lx = B.x + r1;
-        d = `M${f2(lx)} ${f2(cy - r1)}H${f2(ax)}A${f2(r1)} ${f2(r1)} 0 0 1 ${f2(fl.t1x)} ${f2(ty1)}A${f2(Rn)} ${f2(Rn)} 0 0 0 ${f2(fl.t2x)} ${f2(ty2)}A${f2(r2)} ${f2(r2)} 0 1 1 ${f2(fl.t2x)} ${f2(by2)}A${f2(Rn)} ${f2(Rn)} 0 0 0 ${f2(fl.t1x)} ${f2(by1)}A${f2(r1)} ${f2(r1)} 0 0 1 ${f2(ax)} ${f2(cy + r1)}H${f2(lx)}A${f2(r1)} ${f2(r1)} 0 0 1 ${f2(B.x)} ${f2(cy)}A${f2(r1)} ${f2(r1)} 0 0 1 ${f2(lx)} ${f2(cy - r1)}Z`;
-      } else {
-        if (hasB) d += capsule(B.x, B.y, B.w, B.h);
-        if (hasC) d += capsule(C.x, C.y, C.w, C.h);
-      }
-      if (d !== this._last$.d) {
-        this._last$.d = d;
-        const img = layers.map((l) => l[0]).join(',');
-        const pos = layers.map((l) => `${f2(l[1])}px ${f2(l[2])}px`).join(',');
-        const size = layers.map((l) => `${f2(l[3])}px ${f2(l[4])}px`).join(',');
-        const st$ = this._gl.style;
-        st$.webkitMaskImage = img; st$.maskImage = img;
-        st$.webkitMaskPosition = pos; st$.maskPosition = pos;
-        st$.webkitMaskSize = size; st$.maskSize = size;
-        for (const p of this._paths) p.setAttribute('d', d);
-      }
-      this._set(this._glow, 'g', '--g', clamp(Math.max(gb, gt), 0, 1).toFixed(2));
+      const lv = lift.toFixed(2);
+      if (lv !== this._last$.lv) { this._last$.lv = lv; this._track.style.setProperty('--lift', lv); this._lens.classList.toggle('on', lift > 0.01); }
     }
 
     _segHTML(renderLabel) {
@@ -709,7 +1224,10 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 
     _render() {
       const tabs = this._tabs;
-      this._in = 3;
+      this._keepGL();
+      // Отступ индикатора от края плашки — доля её высоты (как в ките Apple: ≈ 6.9% видимого).
+      this._inR = IND_INSET;
+      this._in = 55 * IND_INSET;
       this._spacing = 10;
       applyCSS(this.shadowRoot, GLASS_CSS);
       const html = `
@@ -719,11 +1237,11 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
   <div class="bar fg" part="bar">
     <div class="track" role="tablist" tabindex="0" aria-orientation="horizontal">
       <div class="ind" part="indicator"></div>
-      ${this._segHTML((t) => `${dualIcon(t.icon, t.outlineIcon)}<span>${esc(t.title)}</span>`)}
+      ${this._segHTML((t) => `${dualIcon(t.icon, t.outlineIcon)}<span class="lb">${esc(t.title)}</span>`)}
       <div class="lens" part="lens"></div>
     </div>
   </div>
-  <button class="act fg" part="action" type="button" aria-label="Action">
+  <button class="act" part="action" type="button" aria-label="Action">
     ${tabs.map((t, k) => `<span class="ai" data-k="${k}">${icon(t.actionIcon)}</span>`).join('')}
   </button>
 </div>`;
@@ -749,10 +1267,6 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     _attr(name) {
-      this._geo = null;
-      if (this._last$) this._last$ = {};
-      if (name === 'dispersion') return this._dispersion();
-      if (name === 'quality') { this._lite = this.getAttribute('quality') === 'lite'; this._slow = 0; this._last$.refract = null; return this._kick(); }
       const map = { 'active-tint': '--tint', 'inactive-tint': '--muted', 'bar-tint': '--bar-tint', height: '--h', padding: '--pad', 'max-width': '--max' };
       const prop = map[name];
       if (prop) {
@@ -789,7 +1303,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     _render() {
-      this._in = 2;
+      this._in = 3;
       this._spacing = 10;
       applyCSS(this.shadowRoot, PROM_CSS);
       const html = `
@@ -799,7 +1313,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     <div class="bar" part="bar">
       <div class="track" role="tablist" tabindex="0" aria-orientation="horizontal">
         <div class="ind" part="indicator"></div>
-        ${this._segHTML((t) => `<div class="ic">${dualIcon(t.icon, t.outlineIcon)}</div><span>${esc(t.title)}</span>`)}
+        ${this._segHTML((t) => `<div class="ic">${dualIcon(t.icon, t.outlineIcon)}</div><span class="lb">${esc(t.title)}</span>`)}
         <div class="lens" part="lens"></div>
       </div>
     </div>
@@ -942,11 +1456,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     _attr(name) {
-      this._geo = null;
-      if (this._last$) this._last$ = {};
       if (name === 'open') return this._openState();
-      if (name === 'dispersion') return this._dispersion();
-      if (name === 'quality') { this._lite = this.getAttribute('quality') === 'lite'; this._slow = 0; this._last$.refract = null; return this._kick(); }
       if (name === 'symbol') { this._pb.innerHTML = icon(this.getAttribute('symbol') || 'plus.thin'); return; }
       if (name === 'bar-tint') this._var('--bar-tint', this.getAttribute('bar-tint'));
       this._kick();

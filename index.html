@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="build" content="2026-12-09.2"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="build" content="2026-12-10.1"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>25-ПРО-1 Расписание</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -381,8 +381,22 @@
 <glass-tab-bar id="mainBar" fixed scroll-edge padding="16" max-width="552" active-tint="var(--accent)" inactive-tint="var(--text2)" aria-label="Разделы"></glass-tab-bar>
 
 <!-- ?v= — меняй при каждом обновлении schedule-data.js, чтобы телефоны не брали старую копию из кэша -->
-<script src="schedule-data.js?v=2026-12-09-glass"></script>
-<script src="glass-tabbar.js?v=2026-12-09.2"></script>
+<script src="schedule-data.js?v=2026-12-10"></script>
+<script>
+// Страховочный выключатель WebGL-стекла: ссылка с ?nogl=1 переводит бары в обычный режим (запоминается в localStorage),
+// ?nogl=0 возвращает стекло. Нужен на случай, если на чьём-то телефоне стекло рисуется неправильно.
+(function(){
+  try {
+    var q = /[?&]nogl=([01])/.exec(location.search);
+    if (q){ if (q[1] === "1") localStorage.setItem("scheduleNoGL", "1"); else localStorage.removeItem("scheduleNoGL"); }
+    if (localStorage.getItem("scheduleNoGL") === "1"){
+      var gc = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(t){ return /webgl/.test(t) ? null : gc.apply(this, arguments); };
+    }
+  } catch (e) {}
+})();
+</script>
+<script src="glass-tabbar.js?v=2026-12-10.1"></script>
 <script>
 (function(){
   "use strict";
@@ -537,13 +551,43 @@
     txt.textContent = (wt === "num" ? "Числительная неделя" : "Знаменательная неделя") + (wt !== weekType(selDate) ? " · вручную" : "");
   }
   var dayBar = document.getElementById("dayBar"), dayPrev = document.getElementById("dayPrev"), dayNext = document.getElementById("dayNext");
+  // Цифры для иконок вкладок. Компонент рисует иконки в WebGL-текстуру и разбирает только контуры (path, rect, circle…),
+  // поэтому <text> и var(--…) внутри SVG он не понимает — числа даём готовыми контурами (Inter SemiBold, лицензия OFL;
+  // размер 100, базовая линия в 0, вверх — отрицательные y).
+  var DIGITS = {"0":{d:"M33 1L33 1Q24.2 1 17.9 -3.4Q11.7 -7.9 8.3 -16.2Q5 -24.5 5 -36.3L5 -36.3Q5 -48.1 8.4 -56.5Q11.7 -64.8 17.9 -69.3Q24.2 -73.7 33 -73.7L33 -73.7Q41.8 -73.7 48 -69.3Q54.3 -64.8 57.6 -56.5Q60.9 -48.1 60.9 -36.3L60.9 -36.3Q60.9 -24.5 57.6 -16.2Q54.3 -7.9 48.1 -3.4Q41.8 1 33 1ZM33 -10L33 -10Q37.7 -10 41 -13.1Q44.3 -16.2 46.1 -22Q47.8 -27.9 47.8 -36.3L47.8 -36.3Q47.8 -44.8 46.1 -50.7Q44.3 -56.6 41 -59.7Q37.7 -62.8 33 -62.8L33 -62.8Q28.2 -62.8 24.9 -59.7Q21.6 -56.6 19.9 -50.7Q18.2 -44.8 18.2 -36.3L18.2 -36.3Q18.2 -27.9 19.9 -22Q21.6 -16.2 24.9 -13.1Q28.2 -10 33 -10Z",w:66},"1":{d:"M20.6 -72.8L35 -72.8L35 0L22.1 0L22.1 -61.1L21.6 -61.1L4.6 -48.9L4.6 -61.3L20.6 -72.8Z",w:42.3},"2":{d:"M56.3 0L6.5 0L6.5 -9.4L31.8 -34.2Q35.4 -37.9 37.8 -40.7Q40.2 -43.6 41.4 -46.2Q42.7 -48.9 42.7 -52L42.7 -52Q42.7 -55.4 41.1 -57.9Q39.5 -60.4 36.8 -61.7Q34.1 -63.1 30.6 -63.1L30.6 -63.1Q27 -63.1 24.2 -61.6Q21.5 -60.2 20.1 -57.4Q18.6 -54.7 18.6 -51L18.6 -51L6.2 -51Q6.2 -57.9 9.3 -63Q12.5 -68.1 18 -70.9Q23.5 -73.7 30.8 -73.7L30.8 -73.7Q38 -73.7 43.6 -71Q49.1 -68.3 52.1 -63.5Q55.2 -58.7 55.2 -52.6L55.2 -52.6Q55.2 -48.6 53.7 -44.7Q52.2 -40.9 48.3 -36Q44.4 -31.2 37.3 -24.3L37.3 -24.3L24.6 -11.4L24.6 -10.9L56.3 -10.9L56.3 0Z",w:62.3},"3":{d:"M31.8 1L31.8 1Q24.1 1 18.2 -1.7Q12.3 -4.3 8.8 -9Q5.4 -13.6 5.2 -19.7L5.2 -19.7L18.4 -19.7Q18.6 -16.7 20.3 -14.6Q22.1 -12.4 25.1 -11.2Q28.1 -10 31.8 -10L31.8 -10Q35.7 -10 38.7 -11.3Q41.7 -12.7 43.4 -15.2Q45.2 -17.6 45.2 -20.8L45.2 -20.8Q45.2 -24.2 43.4 -26.7Q41.7 -29.2 38.4 -30.7Q35.1 -32.1 30.5 -32.1L30.5 -32.1L24 -32.1L24 -42.2L30.5 -42.2Q34.3 -42.2 37.2 -43.5Q40 -44.9 41.7 -47.3Q43.3 -49.7 43.3 -52.8L43.3 -52.8Q43.3 -55.9 41.9 -58.2Q40.5 -60.5 37.9 -61.8Q35.4 -63.1 31.9 -63.1L31.9 -63.1Q28.6 -63.1 25.7 -61.9Q22.9 -60.7 21.1 -58.5Q19.4 -56.3 19.3 -53.2L19.3 -53.2L6.7 -53.2Q6.8 -59.3 10.2 -63.9Q13.6 -68.5 19.3 -71.1Q25 -73.7 32 -73.7L32 -73.7Q39.3 -73.7 44.7 -71Q50 -68.3 53 -63.7Q56 -59.1 56 -53.6L56 -53.6Q56 -47.5 52.3 -43.3Q48.7 -39.2 42.8 -37.8L42.8 -37.8L42.8 -37.3Q47.9 -36.6 51.4 -34.3Q54.9 -31.9 56.8 -28.3Q58.6 -24.7 58.6 -20.2L58.6 -20.2Q58.6 -14.1 55.1 -9.3Q51.7 -4.5 45.6 -1.8Q39.6 1 31.8 1Z",w:63.6},"4":{d:"M39.8 -13.5L5.2 -13.5L5.2 -23.9L36.1 -72.8L52.3 -72.8L52.3 -24.3L61.7 -24.3L61.7 -13.5L52.3 -13.5L52.3 0L39.8 0L39.8 -13.5ZM18.6 -24.3L40.1 -24.3L40.1 -57.9L39.5 -57.9L18.6 -24.9L18.6 -24.3Z",w:66.6},"5":{d:"M30.2 1L30.2 1Q23 1 17.5 -1.7Q11.9 -4.3 8.6 -9Q5.3 -13.7 5.1 -19.7L5.1 -19.7L17.8 -19.7Q18 -16.7 19.7 -14.5Q21.4 -12.2 24.1 -10.9Q26.9 -9.6 30.2 -9.6L30.2 -9.6Q34.1 -9.6 37.1 -11.4Q40.1 -13.2 41.8 -16.3Q43.6 -19.5 43.6 -23.6L43.6 -23.6Q43.6 -27.7 41.8 -31Q40 -34.2 36.9 -36Q33.8 -37.8 29.8 -37.8L29.8 -37.8Q26.5 -37.8 23.3 -36.6Q20.2 -35.4 18.3 -33.3L18.3 -33.3L6.5 -35.3L10.3 -72.8L52.4 -72.8L52.4 -61.8L21.1 -61.8L19 -42.5L19.4 -42.5Q21.5 -44.9 25.2 -46.4Q28.9 -47.9 33.3 -47.9L33.3 -47.9Q38.2 -47.9 42.4 -46.2Q46.6 -44.4 49.7 -41.1Q52.8 -37.9 54.5 -33.5Q56.2 -29.1 56.2 -23.9L56.2 -23.9Q56.2 -16.7 52.9 -11.1Q49.6 -5.5 43.7 -2.2Q37.8 1 30.2 1Z",w:61.2},"6":{d:"M32.8 1L32.8 1Q27.6 1 22.6 -0.8Q17.7 -2.6 13.7 -6.7Q9.7 -10.7 7.4 -17.5Q5 -24.3 5 -34.3L5 -34.3Q5 -43.7 7 -51Q9 -58.3 12.7 -63.3Q16.5 -68.4 21.7 -71.1Q27 -73.7 33.5 -73.7L33.5 -73.7Q40.3 -73.7 45.6 -71Q50.9 -68.4 54.2 -63.7Q57.5 -59.1 58.3 -53.2L58.3 -53.2L45.5 -53.2Q44.4 -57.4 41.4 -59.9Q38.3 -62.5 33.5 -62.5L33.5 -62.5Q28.5 -62.5 24.9 -59.5Q21.4 -56.5 19.6 -51Q17.7 -45.4 17.7 -37.7L17.7 -37.7L18.3 -37.7Q20 -40.9 22.8 -43.1Q25.5 -45.4 29 -46.6Q32.5 -47.8 36.4 -47.8L36.4 -47.8Q42.8 -47.8 47.9 -44.7Q53 -41.7 56 -36.3Q58.9 -31 58.9 -24L58.9 -24Q58.9 -16.9 55.7 -11.2Q52.4 -5.6 46.5 -2.3Q40.6 1 32.8 1ZM32.7 -9.6L32.7 -9.6Q36.6 -9.6 39.6 -11.5Q42.7 -13.4 44.5 -16.6Q46.3 -19.8 46.3 -23.8L46.3 -23.8Q46.3 -27.7 44.6 -30.9Q42.8 -34 39.8 -35.9Q36.8 -37.7 32.9 -37.7L32.9 -37.7Q30 -37.7 27.5 -36.6Q25 -35.5 23.1 -33.6Q21.2 -31.6 20.2 -29.1Q19.2 -26.6 19.2 -23.7L19.2 -23.7Q19.2 -19.9 20.9 -16.7Q22.7 -13.5 25.8 -11.5Q28.9 -9.6 32.7 -9.6Z",w:64},"7":{d:"M22.6 0L9 0L40 -61.3L40 -61.8L4.1 -61.8L4.1 -72.8L53.6 -72.8L53.6 -61.5L22.6 0Z",w:57.6},"8":{d:"M32 1L32 1Q24.1 1 18 -1.7Q11.9 -4.3 8.5 -9Q5 -13.6 5 -19.5L5 -19.5Q5 -24 7 -27.9Q9 -31.7 12.5 -34.3Q15.9 -36.9 20.2 -37.6L20.2 -37.6L20.2 -38.1Q14.6 -39.4 11.1 -43.9Q7.7 -48.4 7.7 -54.2L7.7 -54.2Q7.7 -59.9 10.8 -64.3Q14 -68.7 19.5 -71.2Q25 -73.7 32 -73.7L32 -73.7Q39 -73.7 44.5 -71.2Q50 -68.7 53.1 -64.3Q56.3 -59.9 56.3 -54.2L56.3 -54.2Q56.3 -48.4 52.8 -43.9Q49.3 -39.4 43.8 -38.1L43.8 -38.1L43.8 -37.6Q48 -36.9 51.5 -34.3Q54.9 -31.7 57 -27.9Q59 -24 59 -19.5L59 -19.5Q59 -13.6 55.5 -9Q52.1 -4.3 45.9 -1.7Q39.8 1 32 1ZM32 -9.1L32 -9.1Q36.1 -9.1 39.1 -10.5Q42.1 -11.9 43.8 -14.5Q45.5 -17 45.5 -20.4L45.5 -20.4Q45.5 -23.9 43.8 -26.6Q42 -29.2 38.9 -30.8Q35.9 -32.4 32 -32.4L32 -32.4Q28.1 -32.4 25 -30.8Q21.9 -29.3 20.2 -26.6Q18.4 -23.9 18.4 -20.4L18.4 -20.4Q18.4 -17 20.1 -14.5Q21.7 -12 24.8 -10.5Q27.9 -9.1 32 -9.1ZM32 -42.2L32 -42.2Q35.4 -42.2 37.9 -43.6Q40.5 -45 42 -47.4Q43.6 -49.8 43.6 -53L43.6 -53Q43.6 -56.2 42.1 -58.5Q40.6 -60.8 38 -62.2Q35.4 -63.5 32 -63.5L32 -63.5Q28.5 -63.5 25.9 -62.2Q23.3 -60.8 21.9 -58.5Q20.4 -56.2 20.4 -53L20.4 -53Q20.4 -49.8 21.9 -47.4Q23.3 -45 26 -43.6Q28.6 -42.2 32 -42.2Z",w:64},"9":{d:"M30.5 1L30.5 1Q23.7 1 18.4 -1.7Q13.1 -4.3 9.8 -9Q6.5 -13.7 5.7 -19.7L5.7 -19.7L18.6 -19.7Q19.6 -15.5 22.6 -12.9Q25.7 -10.3 30.5 -10.3L30.5 -10.3Q35.6 -10.3 39.1 -13.2Q42.6 -16.2 44.5 -21.8Q46.3 -27.3 46.3 -35.1L46.3 -35.1L45.8 -35.1Q44 -32 41.3 -29.7Q38.5 -27.5 35.1 -26.3Q31.6 -25 27.6 -25L27.6 -25Q21.3 -25 16.1 -28.1Q11 -31.2 8 -36.5Q5 -41.9 5 -48.7L5 -48.7Q5 -55.9 8.3 -61.6Q11.7 -67.3 17.6 -70.6Q23.5 -73.9 31.3 -73.8L31.3 -73.8Q36.5 -73.8 41.4 -72Q46.3 -70.2 50.3 -66.1Q54.2 -62.1 56.6 -55.3Q58.9 -48.5 58.9 -38.5L58.9 -38.5Q58.9 -29.2 57 -21.8Q55 -14.5 51.2 -9.4Q47.5 -4.3 42.3 -1.6Q37 1 30.5 1ZM31.1 -35.1L31.1 -35.1Q34 -35.1 36.5 -36.2Q39.1 -37.3 40.9 -39.3Q42.8 -41.2 43.8 -43.7Q44.9 -46.3 44.9 -49.2L44.9 -49.2Q44.9 -52.9 43.1 -56.1Q41.4 -59.3 38.3 -61.2Q35.3 -63.1 31.3 -63.1L31.3 -63.1Q27.4 -63.1 24.4 -61.3Q21.3 -59.4 19.5 -56.2Q17.7 -53 17.7 -49L17.7 -49Q17.7 -45.1 19.5 -41.9Q21.2 -38.8 24.2 -36.9Q27.2 -35.1 31.1 -35.1Z",w:64}};
+  // контур числа str: размер fs, центр по x = cx, базовая линия by (в координатах иконки 24×24)
+  function numPath(str, fs, cx, by){
+    var k = fs / 100, w = 0, i;
+    for (i = 0; i < str.length; i++) w += DIGITS[str.charAt(i)].w * k;
+    var x0 = cx - w / 2, out = "";
+    for (i = 0; i < str.length; i++){
+      var g = DIGITS[str.charAt(i)];
+      out += g.d.replace(/([MLQ])([^MLQZ]*)/g, function(_, c, a){
+        var n = a.trim().split(/\s+/), r = [];
+        for (var j = 0; j < n.length; j += 2) r.push((x0 + n[j] * k).toFixed(2) + " " + (by + n[j + 1] * k).toFixed(2));
+        return c + r.join(" ");
+      });
+      x0 += g.w * k;
+    }
+    return out;
+  }
+  function accentNow(){ return (getComputedStyle(document.documentElement).getPropertyValue("--accent") || "").trim() || "#0A84FF"; }
   // число дня — иконка вкладки (сегодняшнее — цветом акцента, без жирности: ничего не «прыгает»)
   function numIcon(n, today){
-    return '<svg viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="18.5" text-anchor="middle" font-size="19" font-weight="600" font-family="Inter,-apple-system,BlinkMacSystemFont,sans-serif" fill="currentColor"' + (today ? ' style="fill:var(--accent)"' : '') + '>' + n + '</text></svg>';
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + numPath(String(n), 19, 12, 18.5) + '" fill="' + (today ? accentNow() : "currentColor") + '"/></svg>';
   }
   function renderDayBar(now, selDate){
     var idx = (selDate.getDay()+6)%7;
     var monday = new Date(selDate.getFullYear(), selDate.getMonth(), selDate.getDate() - idx);
+    // воскресенье: во вкладках только Пн–Сб, выбранной нет — прячем плашку и убираем цвет у активной подписи.
+    // Компонент запоминает цвета при сборке вкладок, поэтому при смене режима вкладки пересобираем.
+    var none = idx > 5;
+    if (dayBar._none !== none){
+      dayBar._none = none;
+      dayBar._sig = null;
+      if (none){ dayBar.setAttribute("bar-tint", "transparent"); dayBar.setAttribute("active-tint", "var(--text2)"); }
+      else { dayBar.removeAttribute("bar-tint"); dayBar.setAttribute("active-tint", "var(--accent)"); }
+    }
     // вкладки пересобираем, только когда сменилась неделя или сегодняшний день — иначе капсула просто переезжает
     var sig = dateKey(monday) + "|" + dateKey(now);
     if (dayBar._sig !== sig){
@@ -555,7 +599,6 @@
       }
       setBar(dayBar, tabs);
     }
-    dayBar.toggleAttribute("no-selection", idx > 5);   // воскресенье: во вкладках только Пн–Сб, выбранной нет
     if (idx <= 5) setBarValue(dayBar, idx);
     dayPrev.disabled = !weekTarget(selDate, -1);
     dayNext.disabled = !weekTarget(selDate, 1);
@@ -1059,6 +1102,7 @@
     if (t) document.documentElement.setAttribute("data-theme", t);
     else document.documentElement.removeAttribute("data-theme");
     try { localStorage.setItem("scheduleTheme", t); } catch(err){}
+    dayBar._sig = null;   // цвет сегодняшнего дня (акцент темы) запоминается при сборке вкладок
   });
 
   // дни недели
@@ -1087,7 +1131,7 @@
   };
   // кнопка «К сегодня»: календарик с числом сегодняшнего дня, как значок «Календаря» в iOS
   function todayIcon(n){
-    return SO + '<rect x="3.5" y="4" width="17" height="16.5" rx="4.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 9h17" fill="none" stroke="currentColor" stroke-width="1.7"/><text x="12" y="17.6" text-anchor="middle" font-size="8.6" font-weight="700" font-family="Inter,-apple-system,BlinkMacSystemFont,sans-serif" fill="currentColor">' + n + '</text>' + SC;
+    return SO + '<rect x="3.5" y="4" width="17" height="16.5" rx="4.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 9h17" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="' + numPath(String(n), 9.4, 12, 17.6) + '" fill="currentColor"/>' + SC;
   }
 
   // нижнее меню: Расписание / Календарь / Настройки; кнопка справа зависит от вкладки
