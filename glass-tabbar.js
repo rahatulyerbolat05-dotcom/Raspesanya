@@ -1047,7 +1047,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         let idx = segAt(e.clientX);
         if (d.moved) {
           const pos = clamp(s.pos.t, -0.5, n() - 0.5), v = Date.now() - d.lt > 120 ? 0 : d.v || 0;
-          idx = Math.round(clamp(pos + clamp(v, -12, 12) * 0.15, 0, n() - 1));
+          idx = Math.round(clamp(pos, 0, n() - 1));   // где палец; скорость — только для шага на соседнюю (ниже)
           const dp = pos - d.i0, dir = Math.sign(dp);
           if (idx === d.i0 && dir && v * dir > -1.5 && (Math.abs(dp) >= 0.2 || (Math.abs(dp) >= 0.08 && v * dir >= 0.6))) idx = clamp(d.i0 + dir, 0, n() - 1);
         }
