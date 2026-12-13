@@ -77,7 +77,7 @@
   // Пропорции капли как в оригинале iOS (сняты с фото WhatsApp и видео Telegram).
   const LIFT_H = 1.22;
   // Насколько стеклянная кнопка тянется за пальцем: предел растяжения в долях её высоты.
-  const BTN_STRETCH = 0.35;
+  const BTN_STRETCH = 0.5;
   // Отступ индикатора в покое от края плашки, доля высоты плашки (55 px → 4.5 px).
   const IND_INSET = 0.082;
   const LIFT_W = 1.16;
@@ -514,10 +514,14 @@ void main() {
 
   const rubber = (o) => 0.3 * (1 - 1 / (1 + o * 1.8));
 
-  const fillet = (ax, r1, bx, r2, spacing) => {
+  // Перемычка (слипание) двух кругов. s — сила слипания 0…1 (0 — только коснулись, 1 — вдавлены друг в друга).
+  // Шейка растёт плавно и толстеет до 0,8 меньшего радиуса; радиус вогнутой дуги выводится из толщины шейки,
+  // поэтому скругление широкое и мягкое, как у слипающихся капель.
+  const fillet = (ax, r1, bx, r2, s) => {
     const D = bx - ax;
-    if (D <= 0) return null;
-    const rm = (r1 + r2) / 2, Rn = spacing / 2 + (spacing * spacing) / (8 * rm);
+    if (D <= 0 || !(s > 0)) return null;
+    const rm = (r1 + r2) / 2, nk = Math.min(r1, r2) * 0.8 * Math.pow(Math.min(s, 1), 0.75);
+    const Rn = Math.max(0.5, (D * D / 4 + nk * nk - rm * rm) / (2 * Math.max(rm - nk, 0.5)));
     const a1 = r1 + Rn, a2 = r2 + Rn, fx = (a1 * a1 - a2 * a2 + D * D) / (2 * D), fy2 = a1 * a1 - fx * fx;
     if (fy2 <= 0) return null;
     const Fy = Math.sqrt(fy2);
@@ -834,11 +838,14 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       this._bindTrack(track);
       // Стеклянная кнопка тянется за пальцем с сопротивлением (резина): чем дальше палец,
       // тем сильнее держит. Сторона к пальцу вытягивается, поперёк кнопка чуть сплющивается.
-      const rub = (d, m) => Math.sign(d) * m * (1 - 1 / (1 + Math.abs(d) / 45));
+      // Резина для протяжки: вектор к пальцу, длина стремится к M (половина высоты кнопки).
+      const pullTo = (dx, dy, M) => { const L = Math.hypot(dx, dy); if (L < 0.01) return [0, 0]; const P = M * (1 - Math.exp(-L / (M * 2.2))); return [(dx / L) * P, (dy / L) * P]; };
+      const pp = (e) => (this._P ? this._P(e) : { x: e.clientX, y: e.clientY });
       btn.addEventListener('pointerdown', (e) => {
         if (e.button > 0) return;
         this._geo = null; this._glowAt(e); this._s.gt.t = 1;
-        this._bp = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        const p0 = pp(e); this._bp = { x: p0.x, y: p0.y, id: e.pointerId };
+        this._s.bx.c = this._s.by.c = 22;   // пока держат — плавно за пальцем
         try { btn.setPointerCapture(e.pointerId); } catch (er) {}
         this._kick();
       });
@@ -846,13 +853,16 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         const b = this._bp;
         if (!b || b.id !== e.pointerId) return;
         const m = (this._geo ? this._geo.btn.h : 55) * BTN_STRETCH;
-        this._s.bx.t = rub(e.clientX - b.x, m);
-        this._s.by.t = rub(e.clientY - b.y, m);
+        const p = pp(e), d = pullTo(p.x - b.x, p.y - b.y, m);
+        this._s.bx.t = d[0];
+        this._s.by.t = d[1];
         this._glowAt(e);
         this._kick();
       });
       ['pointerup', 'pointerleave', 'pointercancel', 'lostpointercapture'].forEach((ev) => btn.addEventListener(ev, () => {
-        this._bp = null; this._s.gt.t = 0; this._s.bx.t = 0; this._s.by.t = 0; this._kick();
+        this._bp = null; this._s.gt.t = 0; this._s.bx.t = 0; this._s.by.t = 0;
+        this._s.bx.c = this._s.by.c = 11;   // отпустили — упругий возврат с покачиванием
+        this._kick();
       }));
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
       track.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1107,14 +1117,28 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       const Lu = { x: lcx - lw / 2, y: lcy - lh / 2, w: lw, h: lh };
       const Lr = J(Lu);
       const B = J({ x: bar.x - eL, y: bar.y, w: bar.w + eL + eR, h: bar.h });
-      const btn = g.btn, gt = s.gt.x, v = clamp(s.vis.x, 0, 1.2), bt = 3 * gt;
-      // Растяжение кнопки: вытягивается к пальцу на |r|, поперёк сплющивается на четверть этого,
-      // центр смещается к пальцу на половину растяжения (ближняя к пальцу сторона уходит дальше).
-      const rx = s.bx.x, ry = s.by.x, ax = Math.abs(rx), ay = Math.abs(ry);
-      const Cw = Math.max(((btn.w + 2 * bt) + ax - ay * 0.25) * v, 0), Ch = Math.max(((btn.h + 2 * bt) + ay - ax * 0.25) * v, 0);
-      const C = { x: btn.x + btn.w / 2 + rx / 2 - Cw / 2, y: btn.y + btn.h / 2 + ry / 2 - Ch / 2, w: Cw, h: Ch };
+      const btn = g.btn, gt = s.gt.x, v = clamp(s.vis.x, 0, 1.2);
+      // Кнопка как .interactive() в iOS 26: при касании набухает, при протяжке целиком идёт к пальцу
+      // (резина), вытягивается вдоль движения и сужается поперёк (объём почти сохраняется).
+      const rx = s.bx.x, ry = s.by.x, pl = Math.hypot(rx, ry);
+      const ux = pl > 0.01 ? rx / pl : 0, uy = pl > 0.01 ? ry / pl : 0;
+      const sw = 1 + gt * Math.min(0.16, 9 / Math.max(btn.h, 1));
+      const sN = Math.min(0.35, (pl / Math.max(btn.h, 1)) * 0.9);
+      const kx = 1 + sN * (ux * ux - 0.5 * uy * uy), ky = 1 + sN * (uy * uy - 0.5 * ux * ux);
+      const bcx = btn.x + btn.w / 2, bcy = btn.y + btn.h / 2;
+      let tx = rx * 0.55, ty = ry * 0.55;
+      // Слипание с баром — по положению кнопки без набухания (простое нажатие не склеивает).
+      // Чем ближе к бару, тем сильнее «клей» держит кнопку на его оси.
+      const gap0 = bcx + tx - (btn.w * kx * v) / 2 - (B.x + B.w);
+      const sb = btn.w > 0 && bcx > B.x + B.w ? clamp(1 - gap0 / this._spacing, 0, 1) : 0;
+      const al = clamp(1 - sb / 0.25, 0, 1);
+      ty *= al * al * (3 - 2 * al);
+      const ms = clamp((sb - 0.25) / 0.75, 0, 1);
+      const Cw = Math.max(btn.w * sw * kx * v, 0), Ch = Math.max(btn.h * sw * ky * v, 0);
+      const C = { x: bcx + tx - Cw / 2, y: bcy + ty - Ch / 2, w: Cw, h: Ch };
       if (this._btnIc) {
-        const tf = ax + ay > 0.05 ? `translate(${f2(rx * 0.35)}px,${f2(ry * 0.35)}px)` : '';
+        const vt = this.hasAttribute('vertical'), dx = vt ? -ty : tx, dy = vt ? tx : ty;
+        const tf = Math.abs(tx) + Math.abs(ty) > 0.05 || Math.abs(sw - 1) > 0.002 ? `translate(${f2(dx)}px,${f2(dy)}px) scale(${(1 + (sw - 1) * 0.6).toFixed(4)})` : '';
         if (tf !== this._last$.btf) { this._last$.btf = tf; this._btnIc.forEach((el) => { el.style.transform = tf; }); }
       }
       const hasC = v > 0.04 && C.w > 0.5 && btn.w > 0;
@@ -1125,9 +1149,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       // или вниз, перемычка рвётся). Торец кнопки — её ближний к бару полукруг (кнопка может
       // быть растянута в капсулу). Половины перекрываются на 1 px, чтобы по шву не было линии.
       const r2 = Math.min(C.w, C.h) / 2;
-      if (hasC && C.x > B.x && Math.abs(C.y + C.h / 2 - (B.y + B.h / 2)) < 1) {
+      if (hasC && C.x > B.x && ms > 0 && Math.abs(C.y + C.h / 2 - (B.y + B.h / 2)) < 1) {
         const r1 = B.h / 2, cy = B.y + r1;
-        const fl = fillet(B.x + B.w - r1, r1, C.x + r2, r2, this._spacing);
+        const fl = fillet(B.x + B.w - r1, r1, C.x + r2, r2, ms);
         if (fl) {
           const w = Math.max(0, fl.t2x - fl.t1x);
           br = { Fx: fl.Fx, cy, Fy: fl.Fy, Rn: fl.Rn, t1x: fl.t1x, t2x: fl.t2x };
