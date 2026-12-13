@@ -861,6 +861,13 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     _measure() {
+      // Холст стекла должен вмещать каплю целиком: у широких сегментов (2–3 вкладки) капля,
+      // оттянутая за край, выходила за поле в 40 px и срезалась прямой линией — по краям были углы.
+      // Вынос капли за дорожку ≈ 0,44 ширины сегмента + тень.
+      { const tr = this._track, n = Math.max(this._tabs.length, 1);
+        const tw = tr ? (this._R ? this._R(tr) : tr.getBoundingClientRect()).width : 0;
+        const mg = Math.max(MARGIN, Math.ceil(0.46 * tw / n + 28));
+        if (mg !== this._mg) { this._mg = mg; this._liq.style.inset = `-${mg}px`; } }
       const L = this._liq.getBoundingClientRect();
       const rel = (el) => { const r = el.getBoundingClientRect(); return { x: r.left - L.left, y: r.top - L.top, w: r.width, h: r.height }; };
       const segs = this._segs.map((s) => {
