@@ -77,7 +77,7 @@
   // Пропорции капли как в оригинале iOS (сняты с фото WhatsApp и видео Telegram).
   const LIFT_H = 1.22;
   // Насколько стеклянная кнопка тянется за пальцем: предел растяжения в долях её высоты.
-  const BTN_STRETCH = 0.4;
+  const BTN_STRETCH = 0.32;
   // Кнопка как .interactive() в iOS 26 (замерено по видео с iPhone): набухание при касании,
   // доля смещения центра к пальцу (от длины протяжки).
   const BTN_SWELL = 0.25;
@@ -868,7 +868,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       // Стеклянная кнопка тянется за пальцем с сопротивлением (резина): чем дальше палец,
       // тем сильнее держит. Сторона к пальцу вытягивается, поперёк кнопка чуть сплющивается.
       // Резина для протяжки: вектор к пальцу, длина стремится к M (половина высоты кнопки).
-      const pullTo = (dx, dy, M) => { const L = Math.hypot(dx, dy); if (L < 0.01) return [0, 0]; const P = M * (1 - Math.exp(-L / (M * 2.2))); return [(dx / L) * P, (dy / L) * P]; };
+      const pullTo = (dx, dy, M) => { const L = Math.hypot(dx, dy); if (L < 0.01) return [0, 0]; const P = M * (1 - Math.exp(-L / (M * 6))); return [(dx / L) * P, (dy / L) * P]; };
       const pp = (e) => (this._P ? this._P(e) : { x: e.clientX, y: e.clientY });
       btn.addEventListener('pointerdown', (e) => {
         if (e.button > 0) return;
@@ -1154,7 +1154,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       const tq = Math.min(pl / (Math.max(btn.h, 1) * BTN_STRETCH), 1.15);
       const sw0 = Math.max(0.5, 1 + BTN_SWELL * gt), sw = sw0 * v;
       const bcx = btn.x + btn.w / 2, bcy = btn.y + btn.h / 2;
-      const E = { cx: bcx + rx * BTN_FOLLOW, cy: bcy + ry * BTN_FOLLOW, a: (btn.w / 2) * sw * (1 + 0.12 * tq), b: (btn.h / 2) * sw * (1 - 0.19 * tq), ang: pl > 0.01 ? Math.atan2(ry, rx) : 0 };
+      const E = { cx: bcx + rx * BTN_FOLLOW, cy: bcy + ry * BTN_FOLLOW, a: (btn.w / 2) * sw * (1 + 0.06 * tq), b: (btn.h / 2) * sw * (1 - 0.09 * tq), ang: pl > 0.01 ? Math.atan2(ry, rx) : 0 };
       if (this._btnIc) {
         const ix = rx * BTN_FOLLOW, iy = ry * BTN_FOLLOW, sc = 1 + (sw0 - 1) * 0.7;
         const tf = Math.abs(ix) + Math.abs(iy) > 0.05 || Math.abs(sc - 1) > 0.002 ? `translate(${f2(ix)}px,${f2(iy)}px) scale(${sc.toFixed(4)})` : '';
