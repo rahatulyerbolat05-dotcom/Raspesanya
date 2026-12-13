@@ -1042,7 +1042,15 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         s.oy.t = 0;
         s.lift.t = 0;
         if (cancel) { this._sync(); return; }
-        const idx = d.moved ? Math.round(clamp(s.pos.x, 0, n() - 1)) : segAt(e.clientX);
+        // Лёгкий свайп, как в iOS: бросок учитывает скорость, а небольшой сдвиг (≥ 0,2 вкладки)
+        // в сторону соседней уже переключает на неё, если палец не тянули обратно.
+        let idx = segAt(e.clientX);
+        if (d.moved) {
+          const pos = clamp(s.pos.t, -0.5, n() - 0.5), v = Date.now() - d.lt > 120 ? 0 : d.v || 0;
+          idx = Math.round(clamp(pos + clamp(v, -12, 12) * 0.15, 0, n() - 1));
+          const dp = pos - d.i0, dir = Math.sign(dp);
+          if (idx === d.i0 && dir && v * dir > -1.5 && (Math.abs(dp) >= 0.2 || (Math.abs(dp) >= 0.08 && v * dir >= 0.6))) idx = clamp(d.i0 + dir, 0, n() - 1);
+        }
         const held = performance.now() - d.t0;
         if (Math.abs(s.pos.x - idx) > 0.3 || held < 220) {
           s.lift.t = 1;
@@ -1056,12 +1064,13 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         if (e.button > 0 || !n() || this._drag) return;
         try { track.setPointerCapture(e.pointerId); } catch (err) {}
         this._geo = null;
-        this._drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, t0: performance.now(), r: track.getBoundingClientRect(), l: this._liq.getBoundingClientRect() };
+        this._drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, v: 0, lt: Date.now(), t0: performance.now(), r: track.getBoundingClientRect(), l: this._liq.getBoundingClientRect() };
         this._glowAt(e);
         clearTimeout(this._lt);
         s.gb.t = 1;
         s.lift.t = 1;
         s.pos.t = segAt(e.clientX);
+        this._drag.i0 = s.pos.t; this._drag.lp = s.pos.t;
         this._kick();
       });
       track.addEventListener('pointermove', (e) => {
@@ -1074,6 +1083,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         }
         if (d.moved) {
           s.pos.t = rawPos(e.clientX);
+          // скорость пальца в вкладках/с (сглаженная) — для броска
+          const now = Date.now(), dt = Math.max(now - d.lt, 1) / 1000;
+          d.v = 0.5 * (d.v || 0) + 0.5 * ((s.pos.t - d.lp) / dt); d.lp = s.pos.t; d.lt = now;
           s.oy.t = pullY(e.clientY - d.y);
         }
         this._kick();
