@@ -77,7 +77,11 @@
   // Пропорции капли как в оригинале iOS (сняты с фото WhatsApp и видео Telegram).
   const LIFT_H = 1.22;
   // Насколько стеклянная кнопка тянется за пальцем: предел растяжения в долях её высоты.
-  const BTN_STRETCH = 0.5;
+  const BTN_STRETCH = 0.4;
+  // Кнопка как .interactive() в iOS 26 (замерено по видео с iPhone): набухание при касании,
+  // доля смещения центра к пальцу (от длины протяжки).
+  const BTN_SWELL = 0.25;
+  const BTN_FOLLOW = 0.45;
   // Отступ индикатора в покое от края плашки, доля высоты плашки (55 px → 4.5 px).
   const IND_INSET = 0.082;
   const LIFT_W = 1.16;
@@ -255,6 +259,8 @@ uniform vec4 uBtn;
 uniform vec4 uJ;
 uniform vec4 uBrA;
 uniform vec4 uBrB;
+uniform vec4 uBrC;
+uniform vec4 uBtnR;
 uniform float uLift;
 uniform float uUnion;
 uniform float uMag;
@@ -303,15 +309,32 @@ float sdBox(vec2 p, vec4 r) {
 float bridge(vec2 p) {
   // Внутри полосы перемычки расстояние — только до дуг скругления (без сторон прямоугольника,
   // иначе на стыке с баром и кнопкой появляются ложные «края»).
-  if (p.x < uBrB.x || p.x > uBrB.y || abs(p.y - uBrA.y) > uBrA.z) return 1e3;
-  vec2 f = vec2(uBrA.x, uBrA.y + (p.y < uBrA.y ? -uBrA.z : uBrA.z));
-  return uBrA.w - length(p - f);
+  // Своя система координат перемычки: начало — центр торца бара, ось x — к кнопке.
+  vec2 d0 = p - uBrC.xy;
+  vec2 l = vec2(uBrC.z * d0.x + uBrC.w * d0.y, -uBrC.w * d0.x + uBrC.z * d0.y);
+  if (l.x < uBrB.x || l.x > uBrB.y || abs(l.y) > uBrA.z) return 1e3;
+  vec2 f = vec2(uBrA.x, l.y < 0.0 ? -uBrA.z : uBrA.z);
+  return uBrA.w - length(l - f);
+}
+
+// Кнопка — овал (полуоси uBtn.zw), повёрнутый к пальцу (cos, sin в uBtnR.xy). Приближённое SDF эллипса.
+float sdBtn(vec2 p) {
+  vec2 d = p - uBtn.xy;
+  vec2 q = vec2(uBtnR.x * d.x + uBtnR.y * d.y, -uBtnR.y * d.x + uBtnR.x * d.y);
+  vec2 ab = max(uBtn.zw, vec2(0.01));
+  float k0 = length(q / ab), k1 = length(q / (ab * ab));
+  return k1 > 1e-5 ? k0 * (k0 - 1.0) / k1 : -min(ab.x, ab.y);
 }
 
 float sceneBody(vec2 p) {
   float d = sdCap(p, uBar);
   // Кнопка действия — круг (капсула, когда её растягивают пальцем).
-  if (uBtn.z > 0.0) d = min(d, sdCap(p, uBtn));
+  // Слипание бар↔кнопка — плавное объединение (smooth-min, как метаболы): на подходе обе фигуры
+  // выпячиваются навстречу, затем срастаются широкой мягкой горловиной. k = uBrB.w.
+  if (uBtn.z > 0.0) {
+    float db = sdBtn(p), k = max(uBrB.w, 1e-3), h = max(k - abs(d - db), 0.0) / k;
+    d = min(d, db) - h * h * k * 0.25;
+  }
   if (uBrB.z > 0.5) d = min(d, bridge(p));
   return d;
 }
@@ -460,7 +483,7 @@ void main() {
   gl_FragColor = over(c * cov, outer);
 }`;
 
-  const UNIFORMS = ['uRes', 'uDpr', 'uBase', 'uHi', 'uBar', 'uTint', 'uLens', 'uLensE', 'uBtn', 'uJ', 'uBrA', 'uBrB', 'uLift', 'uUnion', 'uMag', 'uLip', 'uEdge', 'uDisp', 'uWarm', 'uDark', 'uPill', 'uGlow', 'uSeg', 'uW[0]'];
+  const UNIFORMS = ['uRes', 'uDpr', 'uBase', 'uHi', 'uBar', 'uTint', 'uLens', 'uLensE', 'uBtn', 'uJ', 'uBrA', 'uBrB', 'uBrC', 'uBtnR', 'uLift', 'uUnion', 'uMag', 'uLip', 'uEdge', 'uDisp', 'uWarm', 'uDark', 'uPill', 'uGlow', 'uSeg', 'uW[0]'];
 
   const createGL = (canvas) => {
     const opts = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false };
@@ -520,7 +543,7 @@ void main() {
   const fillet = (ax, r1, bx, r2, s) => {
     const D = bx - ax;
     if (D <= 0 || !(s > 0)) return null;
-    const rm = (r1 + r2) / 2, nk = Math.min(r1, r2) * 0.8 * Math.pow(Math.min(s, 1), 0.75);
+    const rm = (r1 + r2) / 2, nk = Math.min(r1, r2) * 0.6 * Math.pow(Math.min(s, 1), 1.2);   // (только под размытие — уже нарисованной горловины)
     const Rn = Math.max(0.5, (D * D / 4 + nk * nk - rm * rm) / (2 * Math.max(rm - nk, 0.5)));
     const a1 = r1 + Rn, a2 = r2 + Rn, fx = (a1 * a1 - a2 * a2 + D * D) / (2 * D), fy2 = a1 * a1 - fx * fx;
     if (fy2 <= 0) return null;
@@ -580,8 +603,10 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 .track,button,.seg{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .liq{position:absolute;inset:-${MARGIN}px;pointer-events:none;z-index:0}
 .gl{position:absolute;inset:0;background:rgb(250 250 252/.6);-webkit-backdrop-filter:blur(14px) saturate(1.9);backdrop-filter:blur(14px) saturate(1.9);-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.gp{position:absolute;left:0;top:0;width:0;height:0;display:none;transform-origin:0 0;background:rgb(250 250 252/.6);-webkit-backdrop-filter:blur(14px) saturate(1.9);backdrop-filter:blur(14px) saturate(1.9);-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.bgl{border-radius:50%}
 .gx{position:absolute;left:0;top:0;width:100%;height:100%;display:none}
-@supports (color:light-dark(#000,#fff)){.gl{background:light-dark(rgb(250 250 252/.6),rgb(30 30 33/.55))}}
+@supports (color:light-dark(#000,#fff)){.gl,.gp{background:light-dark(rgb(250 250 252/.6),rgb(30 30 33/.55))}}
 .fg{position:relative;z-index:1}
 .track{position:relative;display:flex;height:100%;touch-action:none;cursor:pointer;outline:none;border-radius:999px}
 .track:focus-visible{box-shadow:0 0 0 2px var(--focus,#0a84ff)}
@@ -602,7 +627,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 :host([variant=overlay]) .hi .seg{opacity:0;transition:opacity .25s ease-in-out}
 :host([variant=overlay]) .hi .seg.on{opacity:1}
 .webgl .gx{display:block}
-.webgl .gl{background:transparent}
+.webgl .gl,.webgl .gp{background:transparent}
 .webgl .layer{opacity:0}
 .webgl .ind,.webgl .lens{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01s!important}}
@@ -698,7 +723,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         lift: new Spring(0, 420, 26),
         st: new Spring(0, 500, 40),
         gb: new Spring(0, 360, 24),
-        gt: new Spring(0, 360, 24),
+        gt: new Spring(0, 420, 18),
+        // Сила слипания бар↔кнопка (радиус smooth-min): включается/рвётся щелчком, без зависания в «щипке».
+        mk: new Spring(0, 700, 46),
         // Растяжение стеклянной кнопки за пальцем (как .interactive() в iOS): недодемпфированные
         // пружины — после отпускания кнопка возвращается с небольшим отскоком.
         bx: new Spring(0, 320, 15),
@@ -783,7 +810,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     _liquidHTML() {
-      return '<div class="liq" aria-hidden="true"><div class="gl"></div><canvas class="gx"></canvas></div>';
+      return '<div class="liq" aria-hidden="true"><div class="gl"></div><div class="gp bgl"></div><div class="gp ngl"></div><canvas class="gx"></canvas></div>';
     }
 
     // Повторная сборка (смена вкладок на лету): оставляем прежний канвас и WebGL-контекст, а не создаём новые.
@@ -805,6 +832,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       this._row = sr.querySelector('.row');
       this._liq = sr.querySelector('.liq');
       this._gl = sr.querySelector('.gl');
+      this._bgl = sr.querySelector('.bgl');
+      this._ngl = sr.querySelector('.ngl');
       this._cv = sr.querySelector('.gx');
       this._ind = sr.querySelector('.ind');
       this._lens = sr.querySelector('.lens');
@@ -845,7 +874,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         if (e.button > 0) return;
         this._geo = null; this._glowAt(e); this._s.gt.t = 1;
         const p0 = pp(e); this._bp = { x: p0.x, y: p0.y, id: e.pointerId };
-        this._s.bx.c = this._s.by.c = 22;   // пока держат — плавно за пальцем
+        this._s.bx.k = this._s.by.k = 320; this._s.bx.c = this._s.by.c = 22;   // пока держат — плавно за пальцем
         try { btn.setPointerCapture(e.pointerId); } catch (er) {}
         this._kick();
       });
@@ -861,7 +890,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       });
       ['pointerup', 'pointerleave', 'pointercancel', 'lostpointercapture'].forEach((ev) => btn.addEventListener(ev, () => {
         this._bp = null; this._s.gt.t = 0; this._s.bx.t = 0; this._s.by.t = 0;
-        this._s.bx.c = this._s.by.c = 11;   // отпустили — упругий возврат с покачиванием
+        this._s.bx.k = this._s.by.k = 520; this._s.bx.c = this._s.by.c = 26;   // отпустили — быстрый возврат (≈0,2 с) с лёгким отскоком
         this._kick();
       }));
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1092,7 +1121,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         }
       }
       this._paint();
-      if (active || this._drag) this._raf = requestAnimationFrame((tt) => this._loop(tt));
+      if (active || this._drag || this._bp) this._raf = requestAnimationFrame((tt) => this._loop(tt));
     }
 
     _paint() {
@@ -1118,56 +1147,71 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       const Lr = J(Lu);
       const B = J({ x: bar.x - eL, y: bar.y, w: bar.w + eL + eR, h: bar.h });
       const btn = g.btn, gt = s.gt.x, v = clamp(s.vis.x, 0, 1.2);
-      // Кнопка как .interactive() в iOS 26: при касании набухает, при протяжке целиком идёт к пальцу
-      // (резина), вытягивается вдоль движения и сужается поперёк (объём почти сохраняется).
+      // Кнопка как .interactive() в iOS 26 (замерено по видео с iPhone): при касании набухает,
+      // при протяжке — овал, повёрнутый к пальцу (вдоль +12 %, поперёк −19 %, объём почти тот же),
+      // центр смещается к пальцу примерно на 1/6 диаметра. Отпустил — быстрый возврат с проседанием.
       const rx = s.bx.x, ry = s.by.x, pl = Math.hypot(rx, ry);
-      const ux = pl > 0.01 ? rx / pl : 0, uy = pl > 0.01 ? ry / pl : 0;
-      const sw = 1 + gt * Math.min(0.16, 9 / Math.max(btn.h, 1));
-      const sN = Math.min(0.35, (pl / Math.max(btn.h, 1)) * 0.9);
-      const kx = 1 + sN * (ux * ux - 0.5 * uy * uy), ky = 1 + sN * (uy * uy - 0.5 * ux * ux);
+      const tq = Math.min(pl / (Math.max(btn.h, 1) * BTN_STRETCH), 1.15);
+      const sw0 = Math.max(0.5, 1 + BTN_SWELL * gt), sw = sw0 * v;
       const bcx = btn.x + btn.w / 2, bcy = btn.y + btn.h / 2;
-      let tx = rx * 0.55, ty = ry * 0.55;
-      // Слипание с баром — по положению кнопки без набухания (простое нажатие не склеивает).
-      // Чем ближе к бару, тем сильнее «клей» держит кнопку на его оси.
-      const gap0 = bcx + tx - (btn.w * kx * v) / 2 - (B.x + B.w);
-      const sb = btn.w > 0 && bcx > B.x + B.w ? clamp(1 - gap0 / this._spacing, 0, 1) : 0;
-      const al = clamp(1 - sb / 0.25, 0, 1);
-      ty *= al * al * (3 - 2 * al);
-      const ms = clamp((sb - 0.25) / 0.75, 0, 1);
-      const Cw = Math.max(btn.w * sw * kx * v, 0), Ch = Math.max(btn.h * sw * ky * v, 0);
-      const C = { x: bcx + tx - Cw / 2, y: bcy + ty - Ch / 2, w: Cw, h: Ch };
+      const E = { cx: bcx + rx * BTN_FOLLOW, cy: bcy + ry * BTN_FOLLOW, a: (btn.w / 2) * sw * (1 + 0.12 * tq), b: (btn.h / 2) * sw * (1 - 0.19 * tq), ang: pl > 0.01 ? Math.atan2(ry, rx) : 0 };
       if (this._btnIc) {
-        const vt = this.hasAttribute('vertical'), dx = vt ? -ty : tx, dy = vt ? tx : ty;
-        const tf = Math.abs(tx) + Math.abs(ty) > 0.05 || Math.abs(sw - 1) > 0.002 ? `translate(${f2(dx)}px,${f2(dy)}px) scale(${(1 + (sw - 1) * 0.6).toFixed(4)})` : '';
+        const ix = rx * BTN_FOLLOW, iy = ry * BTN_FOLLOW, sc = 1 + (sw0 - 1) * 0.7;
+        const tf = Math.abs(ix) + Math.abs(iy) > 0.05 || Math.abs(sc - 1) > 0.002 ? `translate(${f2(ix)}px,${f2(iy)}px) scale(${sc.toFixed(4)})` : '';
         if (tf !== this._last$.btf) { this._last$.btf = tf; this._btnIc.forEach((el) => { el.style.transform = tf; }); }
       }
-      const hasC = v > 0.04 && C.w > 0.5 && btn.w > 0;
+      const hasC = v > 0.04 && E.a > 0.25 && E.b > 0.25 && btn.w > 0;
+      const C = hasC ? { x: E.cx - E.a, y: E.cy - E.b, w: 2 * E.a, h: 2 * E.b } : { x: 0, y: 0, w: 0, h: 0 };
       const union = L01 > 0.01;
       const pieces = [];
       let br = null;
-      // Перемычка бар↔кнопка: только пока кнопка на одной высоте с баром (если её тянут вверх
-      // или вниз, перемычка рвётся). Торец кнопки — её ближний к бару полукруг (кнопка может
-      // быть растянута в капсулу). Половины перекрываются на 1 px, чтобы по шву не было линии.
-      const r2 = Math.min(C.w, C.h) / 2;
-      if (hasC && C.x > B.x && ms > 0 && Math.abs(C.y + C.h / 2 - (B.y + B.h / 2)) < 1) {
-        const r1 = B.h / 2, cy = B.y + r1;
-        const fl = fillet(B.x + B.w - r1, r1, C.x + r2, r2, ms);
-        if (fl) {
-          const w = Math.max(0, fl.t2x - fl.t1x);
-          br = { Fx: fl.Fx, cy, Fy: fl.Fy, Rn: fl.Rn, t1x: fl.t1x, t2x: fl.t2x };
-          pieces.push({ cx: fl.Fx, cy: cy - fl.Fy, r: fl.Rn, x: fl.t1x, y: cy - fl.Fy, w, h: fl.Fy + 1 });
-          pieces.push({ cx: fl.Fx, cy: cy + fl.Fy, r: fl.Rn, x: fl.t1x, y: cy - 1, w, h: fl.Fy + 1 });
+      // Перемычка (слипание) бар↔кнопка — по линии центров, в любом направлении: тянешь кнопку
+      // вниз или вбок — перемычка вытягивается «ниточкой» и рвётся. Кнопку заменяет вписанный
+      // в овал круг, касающийся его в точке на этой линии, — поэтому между перемычкой и овалом нет щели.
+      let mkT = 0;
+      if (hasC) {
+        const r1 = B.h / 2, ax = B.x + B.w - r1, ay = B.y + r1;
+        const dx = E.cx - ax, dy = E.cy - ay, D = Math.hypot(dx, dy);
+        if (D > 0.5 && dx > 0) {
+          const th = Math.atan2(dy, dx) - E.ang, c2 = Math.cos(th) ** 2, s2 = 1 - c2;
+          const rT = (E.a * E.b) / Math.sqrt(E.b * E.b * c2 + E.a * E.a * s2);
+          const rho = Math.min(rT, ((E.b * E.b) / E.a) * c2 + E.b * s2);
+          // Слипание с гистерезисом: срастаются, когда зазор < 0,3 радиуса слипания, рвутся при > 0,42 —
+          // перемычка не «висит» в тонком защемлённом виде (там она дала бы острый крестик).
+          const gapN = D - r1 - rT, K = this._spacing * 1.8;
+          if (gapN < K * 0.3) this._mOn = true; else if (gapN > K * 0.42) this._mOn = false;
+          mkT = this._mOn ? clamp(gt, 0, 1) : 0;
+          const ms = clamp(1 - gapN / this._spacing, 0, 1) * clamp(s.mk.x, 0, 1);
+          const fl = fillet(0, r1, D - rT + rho, rho, ms);
+          if (fl) br = { ax, ay, c: dx / D, s: dy / D, Fx: fl.Fx, Fy: fl.Fy, Rn: fl.Rn, t1x: fl.t1x, t2x: fl.t2x };
         }
       }
-      // Маска размытого стекла — простое объединение фигур (плашка, перемычка, кнопка, капля),
+      if (s.mk.t !== mkT) s.mk.t = mkT;
+      // Размытие под кнопкой и перемычкой — отдельные элементы (овал под любым углом без масок-заплаток).
+      { const bs = hasC ? `${f2(E.cx)},${f2(E.cy)},${f2(E.a)},${f2(E.b)},${E.ang.toFixed(4)}` : '';
+        if (bs !== this._last$.bgl && this._bgl) {
+          this._last$.bgl = bs; const st = this._bgl.style;
+          if (!hasC) st.display = 'none';
+          else { st.display = 'block'; st.width = `${f2(2 * E.a)}px`; st.height = `${f2(2 * E.b)}px`;
+            st.transform = `translate(${f2(E.cx)}px,${f2(E.cy)}px) rotate(${E.ang.toFixed(4)}rad) translate(${f2(-E.a)}px,${f2(-E.b)}px)`; } }
+        const ns = br ? `${f2(br.ax)},${f2(br.ay)},${br.c.toFixed(4)},${br.s.toFixed(4)},${f2(br.Fx)},${f2(br.Fy)},${f2(br.Rn)},${f2(br.t1x)},${f2(br.t2x)}` : '';
+        if (ns !== this._last$.ngl && this._ngl) {
+          this._last$.ngl = ns; const st = this._ngl.style;
+          if (!br) st.display = 'none';
+          else {
+            const w = Math.max(0, br.t2x - br.t1x) + 2, fy = br.Fy, cxl = br.Fx - br.t1x + 1;
+            const g1 = (cy) => `radial-gradient(circle ${f2(br.Rn)}px at ${f2(cxl)}px ${f2(cy)}px,transparent calc(${f2(br.Rn)}px - .5px),#000 calc(${f2(br.Rn)}px + .5px))`;
+            st.display = 'block'; st.width = `${f2(w)}px`; st.height = `${f2(2 * fy + 2)}px`;
+            st.transform = `translate(${f2(br.ax)}px,${f2(br.ay)}px) rotate(${Math.atan2(br.s, br.c).toFixed(4)}rad) translate(${f2(br.t1x - 1)}px,${f2(-fy - 1)}px)`;
+            st.webkitMaskImage = st.maskImage = `${g1(0)},${g1(fy + 1)}`;
+            st.webkitMaskPosition = st.maskPosition = `0px 1px,0px ${f2(fy)}px`;
+            st.webkitMaskSize = st.maskSize = `${f2(w)}px ${f2(fy + 1)}px,${f2(w)}px ${f2(fy + 1)}px`;
+          } } }
+      // Маска размытого стекла бара — бар и капля (кнопка и перемычка — свои элементы выше),
       // только целые слои: без clip-path (мерцал) и без вычитаний (давали швы).
-      // Форма плашки под каплей искажается в шейдере: её тонировка и край проходят
-      // через ту же функцию преломления, что и иконки.
       const layers = [];
       capLayers(B, layers);
-      for (const f of pieces) layers.push([`radial-gradient(circle ${f2(f.r)}px at ${f2(f.cx - f.x)}px ${f2(f.cy - f.y)}px,transparent calc(${f2(f.r)}px - .5px),#000 calc(${f2(f.r)}px + .5px))`, f.x, f.y, f.w, f.h]);
       if (union) capLayers(Lr, layers);
-      if (hasC) capLayers(C, layers);
       const mk = layers.map((l) => `${l[0]}|${l[5] || ''}:${f2(l[1])},${f2(l[2])},${f2(l[3])},${f2(l[4])}`).join(';');
       if (mk !== this._last$.mk) {
         this._last$.mk = mk;
@@ -1181,7 +1225,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         st$.maskComposite = ops.join(',');
         st$.webkitMaskComposite = ops.map((o) => WK[o]).join(',');
       }
-      if (this._glx) this._draw({ B, br, Lr, C: hasC ? C : null, pieces, lift: L01, union, jx, jy, ox, oy, tr, segW, n });
+      if (this._glx) this._draw({ B, br, Lr, C: hasC ? C : null, E: hasC ? E : null, pieces, lift: L01, union, jx, jy, ox, oy, tr, segW, n });
       else this._fallback(Lu, L01, tr);
     }
 
@@ -1200,12 +1244,14 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       gl.uniform4f(u.uTint, (tc[0] / 255) * tc[3], (tc[1] / 255) * tc[3], (tc[2] / 255) * tc[3], tc[3]);
       gl.uniform4f(u.uLens, f.Lr.x, f.Lr.y, Math.max(f.Lr.w, 0.01), Math.max(f.Lr.h, 0.01));
       gl.uniform1f(u.uLensE, 1 + (LENS_E - 1) * f.lift);
-      if (f.C) gl.uniform4f(u.uBtn, f.C.x, f.C.y, f.C.w, f.C.h);
-      else gl.uniform4f(u.uBtn, 0, 0, 0, 0);
+      const E = f.E;
+      if (E) { gl.uniform4f(u.uBtn, E.cx, E.cy, E.a, E.b); gl.uniform4f(u.uBtnR, Math.cos(E.ang), Math.sin(E.ang), 0, 0); }
+      else { gl.uniform4f(u.uBtn, 0, 0, 0, 0); gl.uniform4f(u.uBtnR, 1, 0, 0, 0); }
       gl.uniform4f(u.uJ, f.jx, f.jy, f.ox, f.oy);
       const br = f.br;
-      gl.uniform4f(u.uBrA, br ? br.Fx : 0, br ? br.cy : 0, br ? br.Fy : 0, br ? br.Rn : 0);
-      gl.uniform4f(u.uBrB, br ? br.t1x : 0, br ? br.t2x : 0, br ? 1 : 0, 0);
+      gl.uniform4f(u.uBrA, br ? br.Fx : 0, 0, br ? br.Fy : 0, br ? br.Rn : 0);
+      gl.uniform4f(u.uBrC, br ? br.ax : 0, br ? br.ay : 0, br ? br.c : 1, br ? br.s : 0);
+      gl.uniform4f(u.uBrB, 0, 0, 0, this._spacing * 1.8 * clamp(this._s.mk.x, 0, 1));   // перемычку рисует smooth-min (w — его радиус); в покое 0 — формы не трогаем
       gl.uniform1f(u.uLift, f.lift);
       gl.uniform1f(u.uUnion, f.union ? 1 : 0);
       const lite = this.getAttribute('quality') === 'lite', dm = this.getAttribute('dispersion');
