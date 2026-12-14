@@ -22,7 +22,7 @@ var WEEK_ANCHOR = "2026-09-07";
 
 // Дата последней правки этого файла (YYYY-MM-DD) — показывается внизу страницы, по ней видно, что телефон
 // взял свежие данные. После КАЖДОЙ правки меняй её и ?v=... у <script src="schedule-data.js"> в index.html.
-var DATA_UPDATED = "2026-12-11";
+var DATA_UPDATED = "2026-12-14";
 
 function P(pair, name, teacher, room) {
   return { pair: pair, name: name, teacher: teacher, room: room || "413" };
@@ -152,6 +152,19 @@ var SCHEDULE_PERIODS = [
     } }
 ];
 
+// С 15.12 (куратор): 2 подгруппа — вт, чт, пт 12:50–17:10; ср — ДО (задание пришлют, звонка не будет); пн — нет.
+SCHEDULE_PERIODS[1].to = "2026-12-14";
+SCHEDULE_PERIODS.push({ from: "2026-12-15", to: "2026-12-22",
+  subgroups: {
+    1: SCHEDULE_PERIODS[1].subgroups[1],
+    2: {
+      1: { pairs: [P(4, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(5, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(6, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] },
+      2: { pairs: [], note: "Дистанционно (ДО): задание пришлют, созвона не будет." },
+      3: { pairs: [P(4, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(5, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(6, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] },
+      4: { pairs: [P(4, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(5, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(6, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] }
+    }
+  } });
+
 // Объявления на конкретную дату (YYYY-MM-DD) — пары остаются по расписанию,
 // над списком пар появляется плашка «Объявление», в календаре — точка.
 //   title  — короткий заголовок;
@@ -225,6 +238,14 @@ var ANNOUNCEMENTS = {
   "2026-12-14": {
     title: "2 подгруппа — с 12:50",
     note: "Куратор 11.12: в понедельник 2 подгруппа начинает в 12:50."
+  },
+  "2026-12-15": {
+    title: "2 подгруппа — новое расписание",
+    note: "С 15.12 у 2 подгруппы: вторник, четверг и пятница — 12:50–17:10; среда — дистанционно (задание пришлют, созвона не будет); понедельник — нет пар."
+  },
+  "2026-12-16": {
+    title: "2 подгруппа — ДО",
+    note: "Среда — дистанционно: задание пришлют, созвона не будет."
   }
 };
 
