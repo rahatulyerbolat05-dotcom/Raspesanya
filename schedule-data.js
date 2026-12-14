@@ -22,7 +22,7 @@ var WEEK_ANCHOR = "2026-09-07";
 
 // Дата последней правки этого файла (YYYY-MM-DD) — показывается внизу страницы, по ней видно, что телефон
 // взял свежие данные. После КАЖДОЙ правки меняй её и ?v=... у <script src="schedule-data.js"> в index.html.
-var DATA_UPDATED = "2026-12-10";
+var DATA_UPDATED = "2026-12-11";
 
 function P(pair, name, teacher, room) {
   return { pair: pair, name: name, teacher: teacher, room: room || "413" };
@@ -134,7 +134,7 @@ var SCHEDULE_PERIODS = [
   // С 08.12 группа разделена на две подгруппы (куратор 07.12 и 08.12).
   // 1 подгруппа — по стабильному расписанию практики, ауд. 311 (куратор 08.12: «Моя группа 311»).
   // 2 подгруппа (Байсалханов Т. А., ауд. 305; 08.12 — 413): вт 12:50–17:10, ср 11:10–15:40 (куратор 07.12),
-  // чт 8:00–12:30, пт 12:50–17:10 (куратор 09.12). Пн и сб — нет.
+  // чт 8:00–12:30, пт 12:50–17:10 (куратор 09.12), пн с 12:50 (куратор 11.12). Сб — по объявлениям (ДО).
   { from: "2026-12-08", to: "2026-12-22",
     subgroups: {
       1: (function(){
@@ -143,6 +143,7 @@ var SCHEDULE_PERIODS = [
         return w;
       })(),
       2: {
+        0: { pairs: [P(4, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(5, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(6, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] },
         1: { pairs: [P(4, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(5, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(6, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] },
         2: { pairs: [P(3, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(4, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(5, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] },
         3: { pairs: [P(1, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(2, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM), P(3, PRACTICE_SUB, SUB_TEACHER, SUB_ROOM)] },
@@ -212,6 +213,18 @@ var ANNOUNCEMENTS = {
   "2026-12-09": {
     title: "2 подгруппа: полное расписание",
     note: "Куратор 09.12: 2 подгруппа — вт 12:50–17:10, ср 11:10–15:40, чт 8:00–12:30, пт 12:50–17:10. Занятия у Байсалханова Т. А. в ауд. 305."
+  },
+  "2026-12-11": {
+    title: "2 подгруппа — дистанционно",
+    note: "Куратор 11.12: 2 подгруппа сегодня на ДО, задание преподаватель скинет в Teams (ссылка на команду «25про1 2группа Практика РО 1.7» — в чате группы). 1 подгруппа — по расписанию. Всем до 12:00 сдать куратору сертификат курса Skills Enbek «Твой карьерный старт»."
+  },
+  "2026-12-12": {
+    title: "2 подгруппа — ДО с 8:40",
+    note: "Куратор 11.12: в субботу 2 подгруппа занимается дистанционно с 8:40, 3 пары по 30 минут."
+  },
+  "2026-12-14": {
+    title: "2 подгруппа — с 12:50",
+    note: "Куратор 11.12: в понедельник 2 подгруппа начинает в 12:50."
   }
 };
 
