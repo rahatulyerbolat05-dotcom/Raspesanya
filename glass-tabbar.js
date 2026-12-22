@@ -1,8 +1,5 @@
-/* Правки для «Расписания 25-ПРО-1» (2026-12-10), добавочные — без них компонент ведёт себя как в стандарте:
-   CSS-переменные у <glass-tab-bar>: --seg-size, --seg-weight, --seg-lh, --seg-ls (подпись), --seg-icon (размер иконки),
-   --seg-gap (зазор), --seg-dir (column | column-reverse — иконка над подписью или под ней).
-   Атрибут no-selection из версии 2 больше не нужен: «ничего не выбрано» делается через bar-tint/active-tint (см. index.html).
-   Вторая правка (2026-12-10): повторная сборка вкладок переиспользует канвас и WebGL-контекст (_keepGL) — см. комментарий у метода. */
+/* Glass Tab Bar 5.0.1 (2026-12-22) — единый файл для всех проектов.
+   Правки вносить только в стандарт (D:/Claude/UI UX/GLassMorph), копии раздаёт tools/sync.py. */
 (() => {
   const f2 = (v) => (Math.round(v * 100) / 100).toString();
   const fill = (d, evenodd) => `<path d="${d}" fill="currentColor"${evenodd ? ' fill-rule="evenodd"' : ''}/>`;
@@ -105,6 +102,7 @@
   // Ширина капли = её высота × DROP_AR (в оригинале ≈ 1.4).
   const DROP_AR = 1.4;
   const MARGIN = 40;
+  const VERSION = '5.0.1';
 
   const SVGNS = 'http://www.w3.org/2000/svg';
   const STYLE_KEYS = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'fill-rule', 'fill-opacity', 'stroke-opacity', 'display'];
@@ -169,12 +167,13 @@
     return ic;
   };
 
-  const drawIcon = (ctx, markup, r, color) => {
+  const drawIcon = (ctx, markup, r, color, turn) => {
     const ic = parseIcon(markup);
     if (!ic.items.length || typeof Path2D !== 'function') return;
     const [vx, vy, vw, vh] = ic.vb;
     const s = Math.min(r.w / vw, r.h / vh);
     ctx.save();
+    if (turn) { const mx = r.x + r.w / 2, my = r.y + r.h / 2; ctx.translate(mx, my); ctx.rotate(-Math.PI / 2); ctx.translate(-mx, -my); }   // vertical="upright"
     ctx.translate(r.x + (r.w - vw * s) / 2 - vx * s, r.y + (r.h - vh * s) / 2 - vy * s);
     ctx.scale(s, s);
     const paint = (v) => (!v || v === 'none' ? null : v === 'currentColor' || v === 'currentcolor' ? color : v);
@@ -637,8 +636,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 :host{padding-bottom:var(--safe-bottom,env(safe-area-inset-bottom,0px))}
 :host([fixed]){position:fixed;left:0;right:0;bottom:0;z-index:50}
 :host{--h:55px;--pad:20px;--tint:#0a84ff;--bar-tint:rgb(142 142 147/.15)}
-.edge{position:absolute;left:0;right:0;top:-34px;bottom:0;pointer-events:none;-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);-webkit-mask:linear-gradient(transparent,#000 55%);mask:linear-gradient(transparent,#000 55%);background:linear-gradient(transparent,rgb(255 255 255/.55))}
-@supports (color:light-dark(#000,#fff)){.edge{background:linear-gradient(transparent,light-dark(rgb(255 255 255/.55),rgb(0 0 0/.55)))}}
+.edge{position:absolute;left:0;right:0;top:-34px;bottom:0;pointer-events:none;-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);-webkit-mask:linear-gradient(transparent,#000 55%);mask:linear-gradient(transparent,#000 55%);background:linear-gradient(rgb(255 255 255/0),rgb(255 255 255/.55))}
+@supports (color:light-dark(#000,#fff)){.edge{background:linear-gradient(light-dark(rgb(255 255 255/0),rgb(0 0 0/0)),light-dark(rgb(255 255 255/.55),rgb(0 0 0/.55)))}}
 :host(:not([scroll-edge])) .edge{display:none}
 .row{position:relative;display:flex;gap:10px;height:var(--h);padding:0 var(--pad);max-width:var(--max,none);margin:0 auto}
 .bar{flex:1;min-width:0;height:100%}
@@ -653,6 +652,12 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 .act svg{width:22px;height:22px}
 .act:focus-visible{outline:2px solid var(--focus,#0a84ff);outline-offset:3px}
 :host([no-action]) .act{display:none}
+/* Вертикальный бар = тот же бар, повёрнутый на 90°; ввод и замеры переводятся обратно (_P/_R) */
+:host([vertical]){transform:rotate(90deg)}
+:host([vertical=upright]) .seg svg,:host([vertical=upright]) .act svg{transform:rotate(-90deg)}
+:host([icons-only]) .seg .lb{display:none}
+:host([icons-only]) .seg{gap:0}
+:host([icons-only]) .seg svg{width:23px;height:23px}
 `;
 
   const PROM_CSS = BASE + `
@@ -738,7 +743,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       this._tc = [];
       this._raf = 0;
       this._last = 0;
-      this._ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { this._geo = null; this._onResize && this._onResize(); this._kick(); }) : null;
+      this._ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { this._geo = null; this._onResize && this._onResize(); this._onScheme(); /* скрытый экран показали снова: WebKit, пока он скрыт, отдаёт цвета прежней темы */ this._kick(); }) : null;
       // Пересчёт цветов только если они правда поменялись (смена класса на <body> бывает часто).
       this._onScheme = () => {
         if (!this._ready) return;
@@ -767,6 +772,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     connectedCallback() {
+      clearTimeout(this._relT);
       if (darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', this._onScheme);
       watchTheme(this);
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { this._geo = null; this._texDirty = true; this._kick(); });
@@ -787,7 +793,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       this._raf = 0;
       clearTimeout(this._lt);
       this._drag = null;
-      this._release();
+      // не терять контекст сразу: бар могут тут же вставить обратно (экран пересобрали) — тогда он переиспользуется
+      clearTimeout(this._relT);
+      this._relT = setTimeout(() => { if (!this.isConnected) this._release(); }, 4000);
     }
 
     attributeChangedCallback(name, oldV, newV) {
@@ -796,6 +804,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       else if (name === 'tabs') { try { this.tabs = JSON.parse(newV); } catch (e) {} }
       else {
         this._geo = null;
+        this._k$ = null;
         this._texDirty = true;
         this._last$ = {};
         this._attr(name);
@@ -811,14 +820,6 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 
     _liquidHTML() {
       return '<div class="liq" aria-hidden="true"><div class="gl"></div><div class="gp bgl"></div><div class="gp ngl"></div><canvas class="gx"></canvas></div>';
-    }
-
-    // Повторная сборка (смена вкладок на лету): оставляем прежний канвас и WebGL-контекст, а не создаём новые.
-    // Иначе каждая смена вкладок оставляет «мёртвый» контекст до сборки мусора, а у браузера их предел (16):
-    // на старте приложения с несколькими барами их набиралось 14, и самые старые бары теряли WebGL.
-    _keepGL() {
-      this._reuse = this._glx && this._cv && this._glx.gl && !this._glx.gl.isContextLost() ? { cv: this._cv, glx: this._glx } : null;
-      this._glx = null;
     }
 
     _release() {
@@ -852,24 +853,23 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       const sel = this._index();
       this._w = this._tabs.map((t, k) => (k === sel ? 1 : 0));
       this._geo = null;
-      this._sig = '';
+      this._texSig = '';
       this._last$ = {};
       this._texDirty = true;
-      this._release();
-      if (this._reuse) { this._cv.replaceWith(this._reuse.cv); this._cv = this._reuse.cv; this._glx = this._reuse.glx; this._reuse = null; }
-      else this._glx = createGL(this._cv);
+      const re = this._glx && this._glCv && this._glx.gl && !this._glx.gl.isContextLost() ? this._glx : null;
+      if (re) { this._cv.replaceWith(this._glCv); this._cv = this._glCv; }
+      else { this._release(); this._glx = createGL(this._cv); }
+      this._glCv = this._cv;
       this._row.classList.toggle('webgl', !!this._glx);
       const cv = this._cv;
-      if (!cv._glWired) { cv._glWired = true;
-      cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (cv !== this._cv) return; this._glx = null; this._row.classList.remove('webgl'); this._last$ = {}; this._kick(); });
-      cv.addEventListener('webglcontextrestored', () => { if (cv !== this._cv) return; this._glx = createGL(cv); this._row.classList.toggle('webgl', !!this._glx); this._texDirty = true; this._last$ = {}; this._geo = null; this._kick(); });
-      }
+      if (!re) cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (cv !== this._cv) return; this._glx = null; this._row.classList.remove('webgl'); this._last$ = {}; this._kick(); });
+      if (!re) cv.addEventListener('webglcontextrestored', () => { if (cv !== this._cv) return; this._glx = createGL(cv); this._row.classList.toggle('webgl', !!this._glx); this._texDirty = true; this._last$ = {}; this._geo = null; this._kick(); });
       this._bindTrack(track);
       // Стеклянная кнопка тянется за пальцем с сопротивлением (резина): чем дальше палец,
       // тем сильнее держит. Сторона к пальцу вытягивается, поперёк кнопка чуть сплющивается.
       // Резина для протяжки: вектор к пальцу, длина стремится к M (половина высоты кнопки).
       const pullTo = (dx, dy, M) => { const L = Math.hypot(dx, dy); if (L < 0.01) return [0, 0]; const P = M * (1 - Math.exp(-L / (M * 6))); return [(dx / L) * P, (dy / L) * P]; };
-      const pp = (e) => (this._P ? this._P(e) : { x: e.clientX, y: e.clientY });
+      const pp = (e) => this._P(e);
       btn.addEventListener('pointerdown', (e) => {
         if (e.button > 0) return;
         this._geo = null; this._glowAt(e); this._s.gt.t = 1;
@@ -881,7 +881,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       btn.addEventListener('pointermove', (e) => {
         const b = this._bp;
         if (!b || b.id !== e.pointerId) return;
-        const m = (this._geo ? this._geo.btn.h : 55) * BTN_STRETCH;
+        const m = (this._geo ? this._geo.btn.h : 55) * this._cfg().stretch;
         const p = pp(e), d = pullTo(p.x - b.x, p.y - b.y, m);
         this._s.bx.t = d[0];
         this._s.by.t = d[1];
@@ -904,11 +904,11 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       // оттянутая за край, выходила за поле в 40 px и срезалась прямой линией — по краям были углы.
       // Вынос капли за дорожку ≈ 0,44 ширины сегмента + тень.
       { const tr = this._track, n = Math.max(this._tabs.length, 1);
-        const tw = tr ? (this._R ? this._R(tr) : tr.getBoundingClientRect()).width : 0;
+        const tw = tr ? this._R(tr).width : 0;
         const mg = Math.max(MARGIN, Math.ceil(0.46 * tw / n + 28));
         if (mg !== this._mg) { this._mg = mg; this._liq.style.inset = `-${mg}px`; } }
-      const L = this._liq.getBoundingClientRect();
-      const rel = (el) => { const r = el.getBoundingClientRect(); return { x: r.left - L.left, y: r.top - L.top, w: r.width, h: r.height }; };
+      const L = this._R(this._liq);
+      const rel = (el) => { const r = this._R(el); return { x: r.left - L.left, y: r.top - L.top, w: r.width, h: r.height }; };
       const segs = this._segs.map((s) => {
         const ic = [...s.querySelectorAll('.dual svg')].map(rel).find((r) => r.w > 0) || null;
         const lb = s.querySelector('.lb');
@@ -925,7 +925,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         this._cv.style.height = `${H / dpr}px`;
         this._dpr = dpr;
         const sig = `${W}x${H}|${segs.map((s) => [s.ic && s.ic.x, s.ic && s.ic.y, s.lb && s.lb.x, s.lb && s.lb.y, s.lb && s.lb.w].map((v) => f2(v || 0)).join(',')).join(';')}`;
-        if (sig !== this._sig) { this._sig = sig; this._texDirty = true; }
+        if (sig !== this._texSig) { this._texSig = sig; this._texDirty = true; }
       }
       return this._geo;
     }
@@ -949,14 +949,17 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         this._tabs.forEach((t, k) => {
           const s = g.segs[k];
           if (!s) return;
-          if (s.ic) drawIcon(ctx, iconFor(t, filled), s.ic, colors[i]);
-          if (s.lb && s.el) drawLabel(ctx, s.el, s.lb, colors[i]);
+          if (s.ic) drawIcon(ctx, iconFor(t, filled), s.ic, colors[i], this.getAttribute('vertical') === 'upright');
+          if (s.lb && s.lb.w > 0 && s.el) drawLabel(ctx, s.el, s.lb, colors[i]);
         });
         gl.activeTexture(gl.TEXTURE0 + i);
         gl.bindTexture(gl.TEXTURE_2D, glx.tex[i]);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
       });
       this._schemeKey = this._schemeKey$();
+      // WebKit может не вывести на экран кадр холста, нарисованный сразу после показа экрана: один повторный кадр.
+      clearTimeout(this._again);
+      this._again = setTimeout(() => { if (this.isConnected) this._kick(); }, 120);
       const ink = rgba(getComputedStyle(this).color);
       this._col = {
         pill: rgba(getComputedStyle(this._ind).backgroundColor),
@@ -1011,15 +1014,43 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       }
     }
 
+    // Настройки вида из атрибутов. Без атрибутов — одобренные значения из констант.
+    // drop-height, drop-ratio — сами величины; lens, rainbow, stretch, swell — множители (1 = как есть).
+    _cfg() {
+      if (this._k$) return this._k$;
+      const g = (a, d, lo, hi) => clamp(num(this.getAttribute(a), d), lo, hi);
+      const lens = g('lens', 1, 0, 2);
+      return (this._k$ = {
+        liftH: g('drop-height', LIFT_H, 1, 1.6), ar: g('drop-ratio', DROP_AR, 1.05, 3),
+        mag: 1 + (MAG - 1) * lens, edgeK: EDGE_K * lens, lip: EDGE_LIP * lens,
+        disp: DISP * g('rainbow', 1, 0, 3),
+        stretch: BTN_STRETCH * g('stretch', 1, 0, 2), swell: BTN_SWELL * g('swell', 1, 0, 2),
+      });
+    }
+
+    // vertical mode: a point / a box on screen → the bar's own (unrotated) frame
+    _P(e) {
+      if (!this.hasAttribute('vertical')) return { x: e.clientX, y: e.clientY };
+      const h = this.getBoundingClientRect(), cx = h.left + h.width / 2, cy = h.top + h.height / 2;
+      return { x: cx + (e.clientY - cy), y: cy - (e.clientX - cx) };
+    }
+    _R(el) {
+      const r = el.getBoundingClientRect();
+      if (!this.hasAttribute('vertical')) return r;
+      const h = this.getBoundingClientRect(), cx = h.left + h.width / 2, cy = h.top + h.height / 2;
+      const ex = r.left + r.width / 2, ey = r.top + r.height / 2, ux = cx + (ey - cy), uy = cy - (ex - cx), w = r.height, hh = r.width;   // turned exactly 90°: sides swap (works for SVG too)
+      return { left: ux - w / 2, top: uy - hh / 2, width: w, height: hh, right: ux + w / 2, bottom: uy + hh / 2 };
+    }
+
     _glowAt(e) {
-      const L = (this._drag && this._drag.l) || this._liq.getBoundingClientRect();
-      this._gp.x = e.clientX - L.left;
-      this._gp.y = e.clientY - L.top;
+      const L = (this._drag && this._drag.l) || this._R(this._liq), p = this._P(e);
+      this._gp.x = p.x - L.left;
+      this._gp.y = p.y - L.top;
     }
 
     _bindTrack(track) {
       const n = () => this._tabs.length;
-      const rect = () => (this._drag && this._drag.r) || track.getBoundingClientRect();
+      const rect = () => (this._drag && this._drag.r) || this._R(track);
       const segAt = (x) => {
         const r = rect();
         return clamp(Math.floor((x - r.left) / (r.width / n())), 0, n() - 1);
@@ -1044,7 +1075,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         if (cancel) { this._sync(); return; }
         // Лёгкий свайп, как в iOS: бросок учитывает скорость, а небольшой сдвиг (≥ 0,2 вкладки)
         // в сторону соседней уже переключает на неё, если палец не тянули обратно.
-        let idx = segAt(e.clientX);
+        let idx = segAt(this._P(e).x);
         if (d.moved) {
           const pos = clamp(s.pos.t, -0.5, n() - 0.5), v = Date.now() - d.lt > 120 ? 0 : d.v || 0;
           idx = Math.round(clamp(pos, 0, n() - 1));   // где палец; скорость — только для шага на соседнюю (ниже)
@@ -1064,12 +1095,13 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         if (e.button > 0 || !n() || this._drag) return;
         try { track.setPointerCapture(e.pointerId); } catch (err) {}
         this._geo = null;
-        this._drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, v: 0, lt: Date.now(), t0: performance.now(), r: track.getBoundingClientRect(), l: this._liq.getBoundingClientRect() };
+        const p0 = this._P(e);
+        this._drag = { x: p0.x, y: p0.y, id: e.pointerId, moved: false, v: 0, lt: Date.now(), t0: performance.now(), r: this._R(track), l: this._R(this._liq) };
         this._glowAt(e);
         clearTimeout(this._lt);
         s.gb.t = 1;
         s.lift.t = 1;
-        s.pos.t = segAt(e.clientX);
+        s.pos.t = segAt(p0.x);
         this._drag.i0 = s.pos.t; this._drag.lp = s.pos.t;
         this._kick();
       });
@@ -1077,16 +1109,17 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         const d = this._drag;
         if (!d || d.id !== e.pointerId) return;
         this._glowAt(e);
-        if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) {
+        const p = this._P(e);
+        if (!d.moved && Math.hypot(p.x - d.x, p.y - d.y) > 6) {
           d.moved = true;
           s.pos.k = 700; s.pos.c = 46;
         }
         if (d.moved) {
-          s.pos.t = rawPos(e.clientX);
+          s.pos.t = rawPos(p.x);
           // скорость пальца в вкладках/с (сглаженная) — для броска
           const now = Date.now(), dt = Math.max(now - d.lt, 1) / 1000;
           d.v = 0.5 * (d.v || 0) + 0.5 * ((s.pos.t - d.lp) / dt); d.lp = s.pos.t; d.lt = now;
-          s.oy.t = pullY(e.clientY - d.y);
+          s.oy.t = pullY(p.y - d.y);
         }
         this._kick();
       });
@@ -1151,9 +1184,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       const jx = q < 0 ? 1 - 0.06 * aq : 1 + 0.03 * aq, jy = q < 0 ? 1 + 0.1 * aq : 1 - 0.05 * aq;
       const ox = bar.x + bar.w / 2, oy = bar.y + bar.h;
       const J = (r) => ({ x: ox + (r.x - ox) * jx, y: oy + (r.y - oy) * jy, w: r.w * jx, h: r.h * jy });
-      const restH = Math.max(0, tr.h - 2 * inset), liftH = bar.h * LIFT_H;
+      const restH = Math.max(0, tr.h - 2 * inset), cfg = this._cfg(), liftH = bar.h * cfg.liftH;
       const lh = mix(restH, liftH, lift) * (1 - 0.3 * st);
-      const lw = mix(segW, Math.max(segW * LIFT_W, liftH * DROP_AR), lift) * (1 + st);
+      const lw = mix(segW, Math.max(segW * LIFT_W, liftH * cfg.ar), lift) * (1 + st);
       const lcx = tr.x + inset + vis * segW + segW / 2, lcy = tr.y + tr.h / 2;
       const Lu = { x: lcx - lw / 2, y: lcy - lh / 2, w: lw, h: lh };
       const Lr = J(Lu);
@@ -1163,8 +1196,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       // при протяжке — овал, повёрнутый к пальцу (вдоль +12 %, поперёк −19 %, объём почти тот же),
       // центр смещается к пальцу примерно на 1/6 диаметра. Отпустил — быстрый возврат с проседанием.
       const rx = s.bx.x, ry = s.by.x, pl = Math.hypot(rx, ry);
-      const tq = Math.min(pl / (Math.max(btn.h, 1) * BTN_STRETCH), 1.15);
-      const sw0 = Math.max(0.5, 1 + BTN_SWELL * gt), sw = sw0 * v;
+      const tq = Math.min(pl / Math.max(Math.max(btn.h, 1) * cfg.stretch, 0.01), 1.15);
+      const sw0 = Math.max(0.5, 1 + cfg.swell * gt), sw = sw0 * v;
       const bcx = btn.x + btn.w / 2, bcy = btn.y + btn.h / 2;
       const E = { cx: bcx + rx * BTN_FOLLOW, cy: bcy + ry * BTN_FOLLOW, a: (btn.w / 2) * sw * (1 + 0.06 * tq), b: (btn.h / 2) * sw * (1 - 0.09 * tq), ang: pl > 0.01 ? Math.atan2(ry, rx) : 0 };
       if (this._btnIc) {
@@ -1267,10 +1300,11 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       gl.uniform1f(u.uLift, f.lift);
       gl.uniform1f(u.uUnion, f.union ? 1 : 0);
       const lite = this.getAttribute('quality') === 'lite', dm = this.getAttribute('dispersion');
-      gl.uniform1f(u.uMag, MAG);
-      gl.uniform2f(u.uEdge, EDGE_W, EDGE_K);
-      gl.uniform1f(u.uLip, EDGE_LIP);
-      gl.uniform1f(u.uDisp, lite || dm === 'none' ? 0 : DISP);
+      const cfg = this._cfg();
+      gl.uniform1f(u.uMag, cfg.mag);
+      gl.uniform2f(u.uEdge, EDGE_W, cfg.edgeK);
+      gl.uniform1f(u.uLip, cfg.lip);
+      gl.uniform1f(u.uDisp, lite || dm === 'none' ? 0 : cfg.disp);
       gl.uniform1f(u.uWarm, dm === 'warm' ? 1 : 0);
       gl.uniform1f(u.uDark, col.dark);
       gl.uniform4f(u.uPill, col.pill[0], col.pill[1], col.pill[2], col.pill[3]);
@@ -1309,11 +1343,11 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
   }
 
   class GlassTabBar extends LiquidSegments {
-    static get observedAttributes() { return ['value', 'tabs', 'variant', 'active-tint', 'inactive-tint', 'bar-tint', 'height', 'padding', 'symbol-variant', 'theme', 'no-action', 'max-width', 'dispersion', 'quality']; }
+    static get observedAttributes() { return ['value', 'tabs', 'variant', 'active-tint', 'inactive-tint', 'bar-tint', 'height', 'padding', 'symbol-variant', 'theme', 'no-action', 'max-width', 'dispersion', 'quality', 'vertical', 'icons-only', 'drop-height', 'drop-ratio', 'lens', 'rainbow', 'stretch', 'swell']; }
+    static get version() { return VERSION; }
 
     _render() {
       const tabs = this._tabs;
-      this._keepGL();
       // Отступ индикатора от края плашки — доля её высоты (как в ките Apple: ≈ 6.9% видимого).
       this._inR = IND_INSET;
       this._in = 55 * IND_INSET;
@@ -1324,7 +1358,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 <div class="row" part="row">
   ${this._liquidHTML()}
   <div class="bar fg" part="bar">
-    <div class="track" role="tablist" tabindex="0" aria-orientation="horizontal">
+    <div class="track" role="tablist" tabindex="0" aria-orientation="${this.hasAttribute('vertical') ? 'vertical' : 'horizontal'}">
       <div class="ind" part="indicator"></div>
       ${this._segHTML((t) => `${dualIcon(t.icon, t.outlineIcon)}<span class="lb">${esc(t.title)}</span>`)}
       <div class="lens" part="lens"></div>
@@ -1357,6 +1391,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 
     _attr(name) {
       const map = { 'active-tint': '--tint', 'inactive-tint': '--muted', 'bar-tint': '--bar-tint', height: '--h', padding: '--pad', 'max-width': '--max' };
+      if (name === 'vertical') this._track.setAttribute('aria-orientation', this.hasAttribute('vertical') ? 'vertical' : 'horizontal');
       const prop = map[name];
       if (prop) {
         const v = this.getAttribute(name);
@@ -1367,7 +1402,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
   }
 
   class ProminentTabBar extends LiquidSegments {
-    static get observedAttributes() { return ['value', 'tabs', 'symbol', 'open', 'bar-tint', 'symbol-variant', 'theme', 'hold-delay', 'dispersion', 'quality']; }
+    static get observedAttributes() { return ['value', 'tabs', 'symbol', 'open', 'bar-tint', 'symbol-variant', 'theme', 'hold-delay', 'dispersion', 'quality', 'drop-height', 'drop-ratio', 'lens', 'rainbow', 'stretch', 'swell']; }
+    static get version() { return VERSION; }
 
     constructor() {
       super();
