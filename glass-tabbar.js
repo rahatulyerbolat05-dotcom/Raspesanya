@@ -1,4 +1,4 @@
-/* Glass Tab Bar 5.1.0 (2026-12-23) — единый файл для всех проектов.
+/* Glass Tab Bar 5.2.0 (2026-12-23) — единый файл для всех проектов.
    Правки вносить только в стандарт (D:/Claude/UI UX/GLassMorph), копии раздаёт tools/sync.py. */
 (() => {
   const f2 = (v) => (Math.round(v * 100) / 100).toString();
@@ -102,7 +102,7 @@
   // Ширина капли = её высота × DROP_AR (в оригинале ≈ 1.4).
   const DROP_AR = 1.4;
   const MARGIN = 40;
-  const VERSION = '5.1.0';
+  const VERSION = '5.2.0';
 
   const SVGNS = 'http://www.w3.org/2000/svg';
   const STYLE_KEYS = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'fill-rule', 'fill-opacity', 'stroke-opacity', 'display'];
@@ -1001,6 +1001,14 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       if (!this._tabs.length) return;
       idx = clamp(idx, 0, this._tabs.length - 1);
       const tab = this._tabs[idx];
+      if (tab.action) {   // ячейка-действие: вкладка не меняется, капля возвращается на место
+        this._sync();
+        if (user) {
+          haptic();
+          this.dispatchEvent(new CustomEvent('action', { detail: { value: this.value, action: tab.value, tab }, bubbles: true, composed: true }));
+        }
+        return;
+      }
       if (tab.value !== this.value) {
         this._silent(() => this.setAttribute('value', tab.value));
         this._sync();
@@ -1040,6 +1048,15 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       const h = this.getBoundingClientRect(), cx = h.left + h.width / 2, cy = h.top + h.height / 2;
       const ex = r.left + r.width / 2, ey = r.top + r.height / 2, ux = cx + (ey - cy), uy = cy - (ex - cx), w = r.height, hh = r.width;   // turned exactly 90°: sides swap (works for SVG too)
       return { left: ux - w / 2, top: uy - hh / 2, width: w, height: hh, right: ux + w / 2, bottom: uy + hh / 2 };
+    }
+
+    // Какой край экрана ближе: к нему бар «прижат». Тянешь к этому краю — бар сплющивается, от него — утолщается.
+    // true — ближний край сверху (у вертикального бара — справа). Атрибут edge="top|bottom" задаёт вручную.
+    _topEdge() {
+      const a = this.getAttribute('edge');
+      if (a === 'top' || a === 'bottom') return a === 'top';
+      const h = this.getBoundingClientRect();
+      return this.hasAttribute('vertical') ? h.left + h.width / 2 > innerWidth / 2 : h.top + h.height / 2 < innerHeight / 2;
     }
 
     _glowAt(e) {
@@ -1098,6 +1115,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         const p0 = this._P(e);
         this._drag = { x: p0.x, y: p0.y, id: e.pointerId, moved: false, v: 0, lt: Date.now(), t0: performance.now(), r: this._R(track), l: this._R(this._liq) };
         this._glowAt(e);
+        this._top = this._topEdge();
         clearTimeout(this._lt);
         s.gb.t = 1;
         s.lift.t = 1;
@@ -1128,9 +1146,12 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       track.addEventListener('lostpointercapture', (e) => { if (this._drag && this._drag.id === e.pointerId) end(e, true); });
       track.addEventListener('keydown', (e) => {
         const k = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
-        if (k) { e.preventDefault(); this._select(this._i + k, true); }
-        else if (e.key === 'Home') { e.preventDefault(); this._select(0, true); }
-        else if (e.key === 'End') { e.preventDefault(); this._select(n() - 1, true); }
+        // стрелки пропускают ячейки-действия; действие запускает Enter или пробел
+        const go = (i, d) => { while (this._tabs[i] && this._tabs[i].action) i += d; if (this._tabs[i]) this._select(i, true); };
+        if (k) { e.preventDefault(); go(this._i + k, k); }
+        else if (e.key === 'Home') { e.preventDefault(); go(0, 1); }
+        else if (e.key === 'End') { e.preventDefault(); go(n() - 1, -1); }
+        else if (e.key === 'Enter' || e.key === ' ') { const i = this._tabs.findIndex((t) => t.action); if (i >= 0) { e.preventDefault(); this._select(i, true); } }
       });
     }
 
@@ -1180,9 +1201,9 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       if (x < 0) { const o = rubber(-x); vis = -o; eL = o * segW * 0.6; }
       else if (x > n - 1) { const o = rubber(x - n + 1); vis = n - 1 + o; eR = o * segW * 0.6; }
       const lift = clamp(s.lift.x, 0, 1.2), L01 = clamp(lift, 0, 1), st = s.st.x;
-      const pullMax = tr.h * 0.26, q = pullMax ? clamp(s.oy.x / pullMax, -1.3, 1.3) : 0, aq = Math.abs(q);
+      const top0 = !!this._top, pullMax = tr.h * 0.26, q = pullMax ? clamp((top0 ? -s.oy.x : s.oy.x) / pullMax, -1.3, 1.3) : 0, aq = Math.abs(q);
       const jx = q < 0 ? 1 - 0.06 * aq : 1 + 0.03 * aq, jy = q < 0 ? 1 + 0.1 * aq : 1 - 0.05 * aq;
-      const ox = bar.x + bar.w / 2, oy = bar.y + bar.h;
+      const ox = bar.x + bar.w / 2, oy = top0 ? bar.y : bar.y + bar.h;   // неподвижен край, к которому бар прижат
       const J = (r) => ({ x: ox + (r.x - ox) * jx, y: oy + (r.y - oy) * jy, w: r.w * jx, h: r.h * jy });
       const restH = Math.max(0, tr.h - 2 * inset), cfg = this._cfg(), liftH = bar.h * cfg.liftH;
       const lh = mix(restH, liftH, lift) * (1 - 0.3 * st);
@@ -1336,7 +1357,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     _segHTML(renderLabel) {
-      const base = this._tabs.map((t, k) => `<div class="seg" role="tab" id="t${k}" aria-label="${esc(t.title)}">${renderLabel(t)}</div>`).join('');
+      const base = this._tabs.map((t, k) => `<div class="seg" role="${t.action ? 'button' : 'tab'}" id="t${k}" aria-label="${esc(t.title)}">${renderLabel(t)}</div>`).join('');
       const act = this._tabs.map((t) => `<div class="seg">${renderLabel(t)}</div>`).join('');
       return `<div class="layer base">${base}</div><div class="layer hi" aria-hidden="true">${act}</div>`;
     }
