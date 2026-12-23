@@ -1,4 +1,4 @@
-/* Glass Tab Bar 5.0.1 (2026-12-22) — единый файл для всех проектов.
+/* Glass Tab Bar 5.1.0 (2026-12-23) — единый файл для всех проектов.
    Правки вносить только в стандарт (D:/Claude/UI UX/GLassMorph), копии раздаёт tools/sync.py. */
 (() => {
   const f2 = (v) => (Math.round(v * 100) / 100).toString();
@@ -79,7 +79,7 @@
   // доля смещения центра к пальцу (от длины протяжки).
   const BTN_SWELL = 0.25;
   const BTN_FOLLOW = 0.45;
-  // Отступ индикатора в покое от края плашки, доля высоты плашки (55 px → 4.5 px).
+  // Отступ индикатора в покое от края плашки, доля высоты плашки (62 px → 5 px).
   const IND_INSET = 0.082;
   const LIFT_W = 1.16;
   // Преломление капли — одна функция для всего под каплей (иконки, тонировка и край плашки):
@@ -102,7 +102,7 @@
   // Ширина капли = её высота × DROP_AR (в оригинале ≈ 1.4).
   const DROP_AR = 1.4;
   const MARGIN = 40;
-  const VERSION = '5.0.1';
+  const VERSION = '5.1.0';
 
   const SVGNS = 'http://www.w3.org/2000/svg';
   const STYLE_KEYS = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'fill-rule', 'fill-opacity', 'stroke-opacity', 'display'];
@@ -635,7 +635,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
   const GLASS_CSS = BASE + `
 :host{padding-bottom:var(--safe-bottom,env(safe-area-inset-bottom,0px))}
 :host([fixed]){position:fixed;left:0;right:0;bottom:0;z-index:50}
-:host{--h:55px;--pad:20px;--tint:#0a84ff;--bar-tint:rgb(142 142 147/.15)}
+:host{--h:62px;--pad:20px;--tint:#0a84ff;--bar-tint:rgb(142 142 147/.15)}
 .edge{position:absolute;left:0;right:0;top:-34px;bottom:0;pointer-events:none;-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);-webkit-mask:linear-gradient(transparent,#000 55%);mask:linear-gradient(transparent,#000 55%);background:linear-gradient(rgb(255 255 255/0),rgb(255 255 255/.55))}
 @supports (color:light-dark(#000,#fff)){.edge{background:linear-gradient(light-dark(rgb(255 255 255/0),rgb(0 0 0/0)),light-dark(rgb(255 255 255/.55),rgb(0 0 0/.55)))}}
 :host(:not([scroll-edge])) .edge{display:none}
@@ -881,7 +881,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       btn.addEventListener('pointermove', (e) => {
         const b = this._bp;
         if (!b || b.id !== e.pointerId) return;
-        const m = (this._geo ? this._geo.btn.h : 55) * this._cfg().stretch;
+        const m = (this._geo ? this._geo.btn.h : 62) * this._cfg().stretch;
         const p = pp(e), d = pullTo(p.x - b.x, p.y - b.y, m);
         this._s.bx.t = d[0];
         this._s.by.t = d[1];
@@ -1350,7 +1350,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       const tabs = this._tabs;
       // Отступ индикатора от края плашки — доля её высоты (как в ките Apple: ≈ 6.9% видимого).
       this._inR = IND_INSET;
-      this._in = 55 * IND_INSET;
+      this._in = 62 * IND_INSET;
       this._spacing = 10;
       applyCSS(this.shadowRoot, GLASS_CSS);
       const html = `
