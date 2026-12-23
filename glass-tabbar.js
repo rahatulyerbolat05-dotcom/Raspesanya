@@ -1,4 +1,4 @@
-/* Glass Tab Bar 5.2.0 (2026-12-23) — единый файл для всех проектов.
+/* Glass Tab Bar 5.3.0 (2026-12-24) — единый файл для всех проектов.
    Правки вносить только в стандарт (D:/Claude/UI UX/GLassMorph), копии раздаёт tools/sync.py. */
 (() => {
   const f2 = (v) => (Math.round(v * 100) / 100).toString();
@@ -102,7 +102,7 @@
   // Ширина капли = её высота × DROP_AR (в оригинале ≈ 1.4).
   const DROP_AR = 1.4;
   const MARGIN = 40;
-  const VERSION = '5.2.0';
+  const VERSION = '5.3.0';
 
   const SVGNS = 'http://www.w3.org/2000/svg';
   const STYLE_KEYS = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'fill-rule', 'fill-opacity', 'stroke-opacity', 'display'];
@@ -268,6 +268,7 @@ uniform vec2 uEdge;
 uniform float uDisp;
 uniform float uWarm;
 uniform float uDark;
+uniform float uMat;
 uniform vec4 uPill;
 uniform vec3 uGlow;
 uniform vec4 uSeg;
@@ -383,16 +384,18 @@ void main() {
   float d = scene(p);
   float cov = clamp(0.5 - d / px, 0.0, 1.0);
   float ds = scene(p - vec2(0.0, 6.0));
-  vec4 outer = vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(-12.0, 20.0, ds)) * mix(0.13, 0.42, uDark) * (1.0 - cov));
-  float hair = max(clamp(0.5 + (0.7 - d) / px, 0.0, 1.0) - cov, 0.0) * mix(0.09, 0.08, uDark);
-  outer = over(vec4(vec3(uDark), 1.0) * hair, outer);
-  if (cov <= 0.0) { gl_FragColor = outer; return; }
-
   vec2 n = vec2(0.0, -1.0);
-  if (d > -3.0) {
+  if (d > mix(-3.0, -13.0, uMat) && d < 2.0) {
     vec2 e = vec2(0.5, 0.0);
     n = normalize(vec2(scene(p + e.xy) - scene(p - e.xy), scene(p + e.yx) - scene(p - e.yx)) + 1e-6);
   }
+  // Материал iOS 26 (uMat = 1): тень широкая и почти незаметная, волосок по бокам вдвое темнее (замер из кита).
+  float sh0 = (1.0 - smoothstep(-12.0, 20.0, ds)) * mix(0.13, 0.42, uDark);
+  float s1 = 1.0 - smoothstep(-14.0, 30.0, scene(p - vec2(0.0, 8.0)));
+  vec4 outer = vec4(0.0, 0.0, 0.0, mix(sh0, s1 * s1 * mix(0.085, 0.26, uDark), uMat) * (1.0 - cov));
+  float hair = max(clamp(0.5 + (0.7 - d) / px, 0.0, 1.0) - cov, 0.0) * mix(0.09, 0.08, uDark) * mix(1.0, 1.0 + abs(n.x), uMat);
+  outer = over(vec4(vec3(uDark), 1.0) * hair, outer);
+  if (cov <= 0.0) { gl_FragColor = outer; return; }
 
   float L = uLift;
   vec2 lh = uLens.zw * 0.5;
@@ -443,7 +446,8 @@ void main() {
   float dbP = sceneBody(p), dbQ = sceneBody(q);
   float fb = mix(dbP, dbQ, lcov);
   float tcov = clamp(0.5 - fb / (px * 1.2), 0.0, 1.0);
-  vec4 c = uTint * tcov;
+  // Толщина стекла: у кромки заливка реже (видно фон), к середине плотнее (читаются подписи).
+  vec4 c = uTint * tcov * mix(1.0, mix(0.66, 1.0, smoothstep(0.0, 9.0, -fb)), uMat);
   c = over(vec4(uGlow.z * max(1.0 - length(p - uGlow.xy) / 90.0, 0.0) * mix(0.8, 0.2, uDark)), c);
   c = over(vec4(uPill.rgb * uPill.a, uPill.a) * lcov * clamp(1.0 - L, 0.0, 1.0), c);
   // Подсветка стекла капли — только там, где под каплей стекло плашки. «Таблетка»
@@ -478,11 +482,20 @@ void main() {
   c = over(sh * lcov * L, c);
 
   float rimA = band(-d, 0.0, 1.1, px) * (0.35 + 0.65 * max(-n.y, 0.0) + 0.4 * max(n.y, 0.0)) * mix(0.95, 0.32, uDark);
-  c = over(vec4(rimA), c);
+  // Блики материала iOS 26: свет сверху-слева даёт две яркие дуги по диагонали, верх и низ мягко светятся
+  // внутрь, бока чуть темнее. На капле остаётся её одобренная кромка.
+  float inD = lcov * L, li = dot(n, ld);
+  float arc = pow(max(li, 0.0), 3.0) + 0.8 * pow(max(-li, 0.0), 3.0);
+  float fall = 1.0 - smoothstep(0.0, 11.0, -d);
+  vec4 g = vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.0, 7.0, -d)) * n.x * n.x * mix(0.035, 0.08, uDark));
+  g = over(vec4(fall * fall * n.y * n.y * mix(0.26, 0.08, uDark)), g);
+  g = over(vec4((1.0 - smoothstep(0.6, 4.5, -d)) * arc * mix(0.45, 0.16, uDark)), g);
+  g = over(vec4(band(-d, 0.0, 1.0, px) * mix(0.30 + 0.70 * arc, 0.14 + 0.62 * arc, uDark)), g);
+  c = mix(over(vec4(rimA), c), over(g, c), uMat * (1.0 - inD));
   gl_FragColor = over(c * cov, outer);
 }`;
 
-  const UNIFORMS = ['uRes', 'uDpr', 'uBase', 'uHi', 'uBar', 'uTint', 'uLens', 'uLensE', 'uBtn', 'uJ', 'uBrA', 'uBrB', 'uBrC', 'uBtnR', 'uLift', 'uUnion', 'uMag', 'uLip', 'uEdge', 'uDisp', 'uWarm', 'uDark', 'uPill', 'uGlow', 'uSeg', 'uW[0]'];
+  const UNIFORMS = ['uRes', 'uDpr', 'uBase', 'uHi', 'uBar', 'uTint', 'uLens', 'uLensE', 'uBtn', 'uJ', 'uBrA', 'uBrB', 'uBrC', 'uBtnR', 'uLift', 'uUnion', 'uMag', 'uLip', 'uEdge', 'uDisp', 'uWarm', 'uDark', 'uMat', 'uPill', 'uGlow', 'uSeg', 'uW[0]'];
 
   const createGL = (canvas) => {
     const opts = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false };
@@ -532,6 +545,24 @@ void main() {
       try { console.warn('glass-tab-bar: WebGL off', e); } catch (er) {}
       return null;
     }
+  };
+
+  // Преломление страницы у кромки плашки и кнопки. Браузер умеет искажать фон только в Chromium
+  // (backdrop-filter: url()); в Safari остаётся размытие, остальной материал одинаковый.
+  const LENS_BG = !/CriOS/.test(navigator.userAgent) && /Chrom(e|ium)\//.test(navigator.userAgent);
+  const BG_T = 13, BG_S = 40;   // ширина фаски и размах смещения, px
+  const lensMap = (W, H, r) => {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d'), im = ctx.createImageData(W, H), a = im.data;
+    const R = Math.min(r.w, r.h) / 2, T = Math.min(BG_T, R * 0.8), x0 = r.x + R, x1 = r.x + r.w - R, cy = r.y + r.h / 2;
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
+      const px = x + 0.5, dx = px - clamp(px, x0, x1), dy = y + 0.5 - cy, D = Math.hypot(dx, dy) || 1, u = R - D;
+      let k = 0;
+      if (u > -1.5 && u < T) { const q = clamp(1 - u / T, 0, 1), sI = Math.min(q * q, 0.9999); k = Math.tan(Math.asin(sI) - Math.asin(sI / 1.5)) / 1.118; }
+      a[i] = 128 - (dx / D) * k * 127; a[i + 1] = 128 - (dy / D) * k * 127; a[i + 2] = 128; a[i + 3] = 255;
+    }
+    ctx.putImageData(im, 0, 0);
+    return cv.toDataURL();
   };
 
   const rubber = (o) => 0.3 * (1 - 1 / (1 + o * 1.8));
@@ -627,6 +658,13 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 :host([variant=overlay]) .hi .seg.on{opacity:1}
 .webgl .gx{display:block}
 .webgl .gl,.webgl .gp{background:transparent}
+.webgl .gl,.webgl .gp{-webkit-backdrop-filter:blur(10px) saturate(2) brightness(1.03);backdrop-filter:blur(10px) saturate(2) brightness(1.03)}
+.webgl.lz .gl{backdrop-filter:blur(8px) url(#lzA) saturate(2) brightness(1.03)}
+.webgl.lz .bgl{backdrop-filter:blur(8px) url(#lzB) saturate(2) brightness(1.03)}
+:host([glass=classic]) .webgl .gl,:host([glass=classic]) .webgl .gp{-webkit-backdrop-filter:blur(14px) saturate(1.9);backdrop-filter:blur(14px) saturate(1.9)}
+/* перемычка лежит поверх плашки и кнопки: только размытие, иначе насыщенность накладывается дважды */
+:host(:not([glass=classic])) .webgl .ngl{-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.lzs{position:absolute;width:0;height:0}
 .webgl .layer{opacity:0}
 .webgl .ind,.webgl .lens{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01s!important}}
@@ -819,7 +857,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
     }
 
     _liquidHTML() {
-      return '<div class="liq" aria-hidden="true"><div class="gl"></div><div class="gp bgl"></div><div class="gp ngl"></div><canvas class="gx"></canvas></div>';
+      return '<div class="liq" aria-hidden="true"><div class="gl"></div><div class="gp bgl"></div><div class="gp ngl"></div><canvas class="gx"></canvas></div>'
+        + (LENS_BG ? `<svg class="lzs" aria-hidden="true">${['A', 'B'].map((k) => `<filter id="lz${k}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feFlood flood-color="#808080" result="n"/><feImage preserveAspectRatio="none" x="0" y="0" result="i"/><feMerge result="m"><feMergeNode in="n"/><feMergeNode in="i"/></feMerge><feDisplacementMap in="SourceGraphic" in2="m" scale="${BG_S}" xChannelSelector="R" yChannelSelector="G"/></filter>`).join('')}</svg>` : '');
     }
 
     _release() {
@@ -926,8 +965,26 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         this._dpr = dpr;
         const sig = `${W}x${H}|${segs.map((s) => [s.ic && s.ic.x, s.ic && s.ic.y, s.lb && s.lb.x, s.lb && s.lb.y, s.lb && s.lb.w].map((v) => f2(v || 0)).join(',')).join(';')}`;
         if (sig !== this._texSig) { this._texSig = sig; this._texDirty = true; }
+        this._lensBg();
       }
       return this._geo;
+    }
+
+    // Карта смещений под текущий размер плашки и кнопки: пересчёт только при смене размера.
+    _lensBg() {
+      const on = LENS_BG && this.getAttribute('glass') !== 'classic' && this.getAttribute('quality') !== 'lite';
+      const box = this._liq.parentNode;
+      box.classList.toggle('lz', on);
+      if (!on) return;
+      const g = this._geo, k = [g.w, g.h, g.bar.x, g.bar.y, g.bar.w, g.bar.h, g.btn.w].map(Math.round).join();
+      if (k === this._lzK) return;
+      const im = this.shadowRoot.querySelectorAll('.lzs feImage');
+      if (im.length < 2) return;
+      this._lzK = k;
+      const put = (el, W, H, r) => { W = Math.round(W); H = Math.round(H); if (W < 4 || H < 4) return; el.setAttribute('width', W); el.setAttribute('height', H); el.setAttribute('href', lensMap(W, H, r)); };
+      put(im[0], g.w, g.h, g.bar);
+      put(im[1], g.btn.w, g.btn.h, { x: 0, y: 0, w: g.btn.w, h: g.btn.h });
+      this._lzB = im[1];
     }
 
     _buildTex() {
@@ -1253,12 +1310,18 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         }
       }
       if (s.mk.t !== mkT) s.mk.t = mkT;
+      // Пока кнопка слита с плашкой, фон у кромок не изгибаем: иначе края двух линз видны полосами в перемычке.
+      if (this._lzB) {
+        const k = Math.round(BG_S * (1 - clamp(s.mk.x * 1.6, 0, 1)));
+        if (k !== this._last$.lzs) { this._last$.lzs = k; this.shadowRoot.querySelectorAll('.lzs feDisplacementMap').forEach((e) => e.setAttribute('scale', k)); }
+      }
       // Размытие под кнопкой и перемычкой — отдельные элементы (овал под любым углом без масок-заплаток).
       { const bs = hasC ? `${f2(E.cx)},${f2(E.cy)},${f2(E.a)},${f2(E.b)},${E.ang.toFixed(4)}` : '';
         if (bs !== this._last$.bgl && this._bgl) {
           this._last$.bgl = bs; const st = this._bgl.style;
           if (!hasC) st.display = 'none';
           else { st.display = 'block'; st.width = `${f2(2 * E.a)}px`; st.height = `${f2(2 * E.b)}px`;
+            if (this._lzB) { this._lzB.setAttribute('width', f2(2 * E.a)); this._lzB.setAttribute('height', f2(2 * E.b)); }
             st.transform = `translate(${f2(E.cx)}px,${f2(E.cy)}px) rotate(${E.ang.toFixed(4)}rad) translate(${f2(-E.a)}px,${f2(-E.b)}px)`; } }
         const ns = br ? `${f2(br.ax)},${f2(br.ay)},${br.c.toFixed(4)},${br.s.toFixed(4)},${f2(br.Fx)},${f2(br.Fy)},${f2(br.Rn)},${f2(br.t1x)},${f2(br.t2x)}` : '';
         if (ns !== this._last$.ngl && this._ngl) {
@@ -1306,7 +1369,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       // Тонировка стекла (раньше была фоном .gl в CSS): теперь её рисует шейдер, чтобы капля её преломляла.
       // Тёмная тема — светло-серая дымка, как стекло iOS на тёмном (светлее чёрной страницы),
       // поэтому «таблетка» (страница) в капле тёмная, а стекло вокруг неё серое.
-      const tc = col.dark ? [96, 96, 102, 0.42] : [250, 250, 252, 0.6];
+      const mat = this.getAttribute('glass') !== 'classic';
+      const tc = col.dark ? [96, 96, 102, 0.42] : mat ? [248, 248, 250, 0.58] : [250, 250, 252, 0.6];
       gl.uniform4f(u.uTint, (tc[0] / 255) * tc[3], (tc[1] / 255) * tc[3], (tc[2] / 255) * tc[3], tc[3]);
       gl.uniform4f(u.uLens, f.Lr.x, f.Lr.y, Math.max(f.Lr.w, 0.01), Math.max(f.Lr.h, 0.01));
       gl.uniform1f(u.uLensE, 1 + (LENS_E - 1) * f.lift);
@@ -1328,6 +1392,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       gl.uniform1f(u.uDisp, lite || dm === 'none' ? 0 : cfg.disp);
       gl.uniform1f(u.uWarm, dm === 'warm' ? 1 : 0);
       gl.uniform1f(u.uDark, col.dark);
+      gl.uniform1f(u.uMat, this.getAttribute('glass') === 'classic' ? 0 : 1);
       gl.uniform4f(u.uPill, col.pill[0], col.pill[1], col.pill[2], col.pill[3]);
       gl.uniform3f(u.uGlow, this._gp.x, this._gp.y, clamp(Math.max(this._s.gb.x, this._s.gt.x), 0, 1));
       const ov = this.getAttribute('variant') === 'overlay';
@@ -1364,7 +1429,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
   }
 
   class GlassTabBar extends LiquidSegments {
-    static get observedAttributes() { return ['value', 'tabs', 'variant', 'active-tint', 'inactive-tint', 'bar-tint', 'height', 'padding', 'symbol-variant', 'theme', 'no-action', 'max-width', 'dispersion', 'quality', 'vertical', 'icons-only', 'drop-height', 'drop-ratio', 'lens', 'rainbow', 'stretch', 'swell']; }
+    static get observedAttributes() { return ['value', 'tabs', 'variant', 'active-tint', 'inactive-tint', 'bar-tint', 'height', 'padding', 'symbol-variant', 'theme', 'no-action', 'max-width', 'dispersion', 'quality', 'glass', 'vertical', 'icons-only', 'drop-height', 'drop-ratio', 'lens', 'rainbow', 'stretch', 'swell']; }
     static get version() { return VERSION; }
 
     _render() {
