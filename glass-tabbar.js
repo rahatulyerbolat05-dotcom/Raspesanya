@@ -1,4 +1,4 @@
-/* Glass Tab Bar 5.4.0 (2026-12-24) — единый файл для всех проектов.
+/* Glass Tab Bar 5.5.0 (2026-12-24) — единый файл для всех проектов.
    Правки вносить только в стандарт (D:/Claude/UI UX/GLassMorph), копии раздаёт tools/sync.py. */
 (() => {
   const f2 = (v) => (Math.round(v * 100) / 100).toString();
@@ -109,7 +109,7 @@
   // Размах радуги в капле, доля ширины фаски (умножается на dispersion).
   const DISP_K = 0.5;
   const MARGIN = 40;
-  const VERSION = '5.4.0';
+  const VERSION = '5.5.0';
 
   const SVGNS = 'http://www.w3.org/2000/svg';
   const STYLE_KEYS = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'fill-rule', 'fill-opacity', 'stroke-opacity', 'display'];
@@ -277,7 +277,7 @@ uniform float uWarm;
 uniform float uDark;
 uniform float uMat;
 uniform vec4 uPill;
-uniform vec3 uGlow;
+uniform vec4 uGlow;
 uniform vec4 uSeg;
 uniform float uW[8];
 
@@ -396,7 +396,7 @@ void main() {
   if (d > 34.0) { gl_FragColor = vec4(0.0); return; }   // дальше тени — пусто
   float cov = clamp(0.5 - d / px, 0.0, 1.0);
   vec2 n = vec2(0.0, -1.0);
-  if (d > mix(-3.0, -13.0, uMat) && d < 2.0) {
+  if (d > mix(-3.0, -13.0, uMat * uDark) && d < 2.0) {
     vec2 e = vec2(0.5, 0.0);
     n = normalize(vec2(scene(p + e.xy) - scene(p - e.xy), scene(p + e.yx) - scene(p - e.yx)) + 1e-6);
   }
@@ -495,9 +495,15 @@ void main() {
     tc = mix(tc, clamp(0.5 - ds / (px * 1.2 + min(abs(ds.r - ds.b), 3.0) * 0.6), 0.0, 1.0), lcov);
   }
   float tcov = max(tc.r, max(tc.g, tc.b));
-  // Толщина стекла: у кромки заливка реже (видно фон), к середине плотнее (читаются подписи).
-  vec4 c = vec4(uTint.rgb * tc + bgE * uTint.a * (tcov - tc), uTint.a * tcov) * mix(1.0, mix(mix(0.84, 1.0, uDark), 1.0, smoothstep(0.0, 9.0, -fb)), uMat);
-  c = over(vec4(uGlow.z * max(1.0 - length(p - uGlow.xy) / 90.0, 0.0) * mix(0.8, mix(0.2, 0.06, uMat), uDark)), c);
+  vec4 c = vec4(uTint.rgb * tc + bgE * uTint.a * (tcov - tc), uTint.a * tcov);
+  // Свет от касания (замер по видео iOS 26): тронутое стекло чуть светлеет целиком, у пальца сильнее,
+  // пятно затухает примерно за 100 pt и достаёт до соседнего стекла. uGlow: палец, свет бара, свет кнопки.
+  float gz = max(uGlow.z, uGlow.w);
+  if (gz > 0.0) {
+    vec2 gd = (p - uGlow.xy) / 100.0;
+    float own = uBtn.z > 0.0 ? mix(uGlow.z, uGlow.w, smoothstep(-6.0, 6.0, sdCap(p, uBar) - sdBtn(p))) : uGlow.z;
+    c = over(vec4((0.3 * own + 0.7 * gz * exp(-dot(gd, gd))) * mix(0.62, mix(0.2, 0.06, uMat), uDark)), c);
+  }
   c = over(vec4(uPill.rgb * uPill.a, uPill.a) * lcov * clamp(1.0 - L, 0.0, 1.0), c);
   // Подсветка стекла капли — только там, где под каплей стекло плашки. «Таблетка»
   // (страница над плашкой) остаётся тёмной, как в оригинале.
@@ -549,13 +555,14 @@ void main() {
   }
 
   float rimA = band(-d, 0.0, 1.1, px) * (0.35 + 0.65 * max(-n.y, 0.0) + 0.4 * max(n.y, 0.0)) * mix(0.95, 0.32, uDark);
-  // Кромка материала iOS 26. На снимке iPhone (тёмная тема): стекло 56, волосок сверху и снизу 74–95 толщиной
-  // около 0,5 pt, на боках его нет. В ките (светлая): белый блик внутрь сверху и снизу 16 %, размытие 10.
-  // На капле остаётся её одобренная кромка.
+  // Кромка материала iOS 26: волосок около 0,6 pt. Светлая тема (замер по кнопке поиска в видео): свет падает наискосок,
+  // блик 0,8 слева сверху и справа снизу, 0,16 в двух других углах. Тёмная (снимки iPhone): блик сверху и снизу,
+  // к бокам гаснет, внутрь уходит слабая дымка. На капле остаётся её одобренная кромка.
   float inD = lcov * L, ny2 = n.y * n.y;
   float fall = 1.0 - smoothstep(0.0, 10.0, -d);
-  vec4 g = vec4(fall * fall * ny2 * mix(0.16, 0.02, uDark));
-  g = over(vec4(band(-d, 0.0, 0.6, px) * mix(0.25 + 0.55 * ny2, 0.01 + 0.15 * ny2, uDark)), g);
+  float li = mix(smoothstep(0.1, 0.75, abs(dot(n, vec2(0.6, 0.8)))), ny2 * ny2, uDark);
+  vec4 g = vec4(fall * fall * ny2 * 0.02 * uDark);
+  g = over(vec4(band(-d, 0.0, 0.6, px) * mix(0.16 + 0.64 * li, 0.01 + 0.15 * li, uDark)), g);
   c = mix(over(vec4(rimA * (1.0 - uMat)), c), over(g, c), uMat * (1.0 - inD));
   gl_FragColor = over(c * cov, outer);
 }`;
@@ -830,7 +837,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         pos: new Spring(0, 300, 24),
         lift: new Spring(0, 420, 26),
         st: new Spring(0, 500, 40),
-        gb: new Spring(0, 360, 24),
+        gb: new Spring(0, 225, 30),   // свет под пальцем: вспыхивает за 0,1 с, гаснет за 0,3 с
         gt: new Spring(0, 420, 18),
         // Сила слипания бар↔кнопка (радиус smooth-min): включается/рвётся щелчком, без зависания в «щипке».
         mk: new Spring(0, 700, 46),
@@ -1227,7 +1234,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         if (!d || d.id !== e.pointerId) return;
         this._drag = null;
         s.pos.k = 300; s.pos.c = 24;
-        s.gb.t = 0;
+        s.gb.t = 0; s.gb.k = 225; s.gb.c = 30;
         s.oy.t = 0;
         s.lift.t = 0;
         if (cancel) { this._sync(); this._kick(); return; }
@@ -1258,7 +1265,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         this._glowAt(e);
         this._top = this._topEdge();
         clearTimeout(this._lt);
-        s.gb.t = 1;
+        s.gb.t = 1; s.gb.k = 1100; s.gb.c = 66;
         s.lift.t = 1;
         s.pos.t = segAt(p0.x);
         this._drag.i0 = s.pos.t; this._drag.lp = s.pos.t;
@@ -1493,7 +1500,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       gl.uniform1f(u.uDark, col.dark);
       gl.uniform1f(u.uMat, this.getAttribute('glass') === 'classic' ? 0 : 1);
       gl.uniform4f(u.uPill, col.pill[0], col.pill[1], col.pill[2], col.pill[3] * (mat && col.dark ? 0.4 : 1));   // стекло в тёмной теме светлее прежнего — индикатор слабее, чтобы подпись читалась
-      gl.uniform3f(u.uGlow, this._gp.x, this._gp.y, clamp(Math.max(this._s.gb.x, this._s.gt.x), 0, 1));
+      gl.uniform4f(u.uGlow, this._gp.x, this._gp.y, clamp(this._s.gb.x, 0, 1), clamp(this._s.gt.x, 0, 1));
       const ov = this.getAttribute('variant') === 'overlay';
       gl.uniform4f(u.uSeg, f.tr.x + this._in + (this._pad || 0), Math.max(f.segW, 1), f.n, ov ? 1 : 0);
       const Wt = this._glx.W;
