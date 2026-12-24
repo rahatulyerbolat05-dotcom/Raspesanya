@@ -1,4 +1,4 @@
-/* Glass Tab Bar 5.5.0 (2026-12-24) — единый файл для всех проектов.
+/* Glass Tab Bar 5.6.0 (2026-12-24) — единый файл для всех проектов.
    Правки вносить только в стандарт (D:/Claude/UI UX/GLassMorph), копии раздаёт tools/sync.py. */
 (() => {
   const f2 = (v) => (Math.round(v * 100) / 100).toString();
@@ -83,15 +83,14 @@
   const IND_INSET = 0.082;
   const END_PAD = 10;   // таб-бар iOS 26 (замер со снимка iPhone): крайние вкладки отодвинуты от торцов, индикатор шире шага вкладок на 2 × END_PAD
   const LIFT_W = 1.16;
-  // Преломление капли — одна функция для всего под каплей (иконки, тонировка и край плашки):
-  // закон Снелла в фаске (см. snell() в шейдере). Центр почти плоский, слегка увеличен (MAG).
-  // EDGE_W — ширина фаски в долях радиуса капли; EDGE_K — сила: смещение у самой кромки
-  // в ширинах фаски. Линза выпуклая: у кромки изображение берётся изнутри и растягивается.
-  const MAG = 1.1;
+  // Преломление капли — формула iOS 26, снятая с двух снимков iPhone (одно и то же место под каплей и без неё).
+  // У кромки картинка тянется к центру капли: сдвиг по Снеллу (snell() в шейдере), EDGE_W — ширина фаски
+  // в долях радиуса капли, EDGE_K — сила. Плашка под каплей сжата к центру так, что между ней и кромкой виден
+  // просвет RING от высоты капли. Вкладка остаётся на своём месте и крупнее в ITEM раз вокруг своего центра.
   const EDGE_W = 0.4;
-  const EDGE_K = 1.21;
-  // Вогнутая часть профиля (сжатие чуть глубже кромки): делает плашку в капле тоньше, как в оригинале.
-  const EDGE_LIP = 0.352;
+  const EDGE_K = 1.26;
+  const RING = 0.118;
+  const ITEM = 1.15;
   // Сила дисперсии (RGB-расслоения у кромки капли): 0 — без радуги.
   const DISP = 0.3;
   // Показатель суперэллипса для всех капсул (плашка, капля, кнопка): 2 — круг, 2.6 — «живая» форма iOS
@@ -104,12 +103,10 @@
   const DROP_AR = 1.4;
   // Просвет страницы между каплей и краем плашки темнее страницы, доля чёрного (замер по видео iPhone).
   const RING_K = 0.1;
-  // Доля фаски, где край капли берёт картинку изнутри: на iPhone полоска стекла у кромки тонкая (2,4 pt).
-  const RIM_T = 0.72;
   // Размах радуги в капле, доля ширины фаски (умножается на dispersion).
   const DISP_K = 0.5;
   const MARGIN = 40;
-  const VERSION = '5.5.0';
+  const VERSION = '5.6.0';
 
   const SVGNS = 'http://www.w3.org/2000/svg';
   const STYLE_KEYS = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'fill-rule', 'fill-opacity', 'stroke-opacity', 'display'];
@@ -270,20 +267,20 @@ uniform vec4 uBtnR;
 uniform float uLift;
 uniform float uUnion;
 uniform float uMag;
-uniform float uLip;
+uniform float uItem;
+uniform float uItemY;
 uniform vec2 uEdge;
 uniform float uDisp;
 uniform float uWarm;
 uniform float uDark;
-uniform float uMat;
 uniform vec4 uPill;
 uniform vec4 uGlow;
 uniform vec4 uSeg;
 uniform float uW[8];
+uniform float uCell[8];
 
 // Суперэллипс |x|^N + |y|^N = 1 вместо круга: «живая» форма между овалом и квадратом, как в iOS.
 #define RING_K ${RING_K.toFixed(3)}
-#define RIM_T ${RIM_T.toFixed(3)}
 #define DISP_K ${DISP_K.toFixed(3)}
 #define SQN ${SQ_N.toFixed(2)}
 float sqn(vec2 m) {
@@ -383,93 +380,83 @@ vec4 over(vec4 top, vec4 bot) { return top + bot * (1.0 - top.a); }
 // Центр почти не смещается, к кромке смещение резко растёт. Нормировано: 1 у самой кромки.
 float snell(float u, float T) {
   float x = clamp(1.0 - u / T, 0.0, 1.0);
-  float sI = min(x * x, 0.9999);
-  float thI = asin(sI);
-  float thT = asin(sI / 1.5);
-  return tan(thI - thT) / 1.1180;
+  float s = min(x * x, 0.9999), t = s / 1.5;
+  float a = s / sqrt(1.0 - s * s), b = t / sqrt(1.0 - t * t);   // тангенсы углов падения и преломления
+  return (a - b) / (1.0 + a * b) / 1.1180;
 }
 
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y * uDpr - gl_FragCoord.y) / uDpr;
   float px = 1.0 / uDpr;
-  float d = scene(p);
+  float dbP = sceneBody(p), dl = uUnion > 0.5 ? sdCapE(p, uLens, uLensE) : 1e3, d = min(dbP, dl);
   if (d > 34.0) { gl_FragColor = vec4(0.0); return; }   // дальше тени — пусто
   float cov = clamp(0.5 - d / px, 0.0, 1.0);
   vec2 n = vec2(0.0, -1.0);
-  if (d > mix(-3.0, -13.0, uMat * uDark) && d < 2.0) {
+  if (d > mix(-3.0, -13.0, uDark) && d < 2.0) {
     vec2 e = vec2(0.5, 0.0);
     n = normalize(vec2(scene(p + e.xy) - scene(p - e.xy), scene(p + e.yx) - scene(p - e.yx)) + 1e-6);
   }
-  // Материал iOS 26 (uMat = 1), замеры: светлая тема — кит Apple (тень 0 8 15, 2 %; волосок 9 %, по бокам 18 %),
+  // Материал iOS 26, замеры: светлая тема — кит Apple (тень 0 8 15, 2 %; волосок 9 %, по бокам 18 %),
   // тёмная — снимок iPhone (тени и наружного волоска нет).
   // Под самим стеклом тень не видна, там её и не считаем.
   vec4 outer = vec4(0.0);
   float hair = 0.0;
   if (cov < 1.0) {
-    float sh0 = uMat > 0.5
-      ? (1.0 - smoothstep(-15.0, 15.0, scene(p - vec2(0.0, 8.0)))) * mix(0.02, 0.10, uDark)
-      : (1.0 - smoothstep(-12.0, 20.0, scene(p - vec2(0.0, 6.0)))) * mix(0.13, 0.42, uDark);
+    float sh0 = (1.0 - smoothstep(-15.0, 15.0, scene(p - vec2(0.0, 8.0)))) * mix(0.02, 0.10, uDark);
     outer.a = sh0 * (1.0 - cov);
-    hair = max(clamp(0.5 + (0.7 - d) / px, 0.0, 1.0) - cov, 0.0) * mix(0.09, 0.08 * (1.0 - uMat), uDark) * mix(1.0, 1.0 + abs(n.x), uMat);
+    hair = max(clamp(0.5 + (0.7 - d) / px, 0.0, 1.0) - cov, 0.0) * 0.09 * (1.0 - uDark) * (1.0 + abs(n.x));
   }
-  outer = over(vec4(vec3(uDark), 1.0) * hair, outer);
+  outer = over(vec4(0.0, 0.0, 0.0, hair), outer);
   if (cov <= 0.0) { gl_FragColor = outer; return; }
 
   float L = uLift;
   vec2 lh = uLens.zw * 0.5;
   vec2 lc = uLens.xy + lh;
   float R = max(min(lh.x, lh.y), 1.0);
-  float dl = sdCapE(p, uLens, uLensE);
+  if (uUnion < 0.5) dl = sdCapE(p, uLens, uLensE);
   float u = -dl;
   float lcov = clamp(0.5 + u / px, 0.0, 1.0);
-  vec2 lrr = capR(uLens, uLensE);
-  vec2 qn = abs(p - lc) - lh + lrr;
-  vec2 sg = vec2(p.x < lc.x ? -1.0 : 1.0, p.y < lc.y ? -1.0 : 1.0);
-  vec2 nl = normalize(pow(max(qn, 0.0) / lrr + 1e-4, vec2(SQN - 1.0)) / lrr) * sg;
 
   // ЕДИНАЯ функция преломления капли. Через неё проходит всё, что под каплей:
   // иконки и подписи, тонировка стекла плашки и кнопки, край плашки. Поэтому контур
   // плашки изгибается у кромки сам, ровно так же, как иконки, без отдельных «форм».
-  float T = max(R * uEdge.x, 4.0);
-  float Tr = T * mix(1.0, RIM_T, uMat);
-  float rim = snell(u, Tr);
-  float mag = mix(1.0, uMag, L);
-  // Выпуклая линза, как в iOS: у кромки изображение берётся ИЗНУТРИ (сдвиг к центру)
-  // и растягивается к кромке. Поэтому у кромки тонкой полосой видно стекло плашки,
-  // под ней — страница над плашкой (тёмная «таблетка»), к концам капли она закрывается.
-  // Профиль «губа» (lip), замерен на фото оригинала: у самой кромки линза выпуклая
-  // (изображение изнутри, сила uEdge.y по Снеллу), чуть глубже — вогнутая (сжимает, сила uLip):
-  // поэтому плашка в середине капли тоньше, над ней тёмная «таблетка», а у кромки — полоса стекла.
-  float sN = clamp(u / T, 0.0, 1.0);
-  float lip = sin(3.14159265 * sN);
-  vec2 disp = -(p - lc) * (1.0 - 1.0 / mag) - nl * T * (rim * uEdge.y - lip * uLip) * L;
-  vec2 q = p + disp;
-
-  // Дисперсия: каналы R, G, B с разным смещением, разнос растёт к кромке.
-  bool lens = lcov * L > 0.0, ios = lens && uMat > 0.5;
-  vec2 dch = (-nl * T * rim * 0.9 * L + disp * 0.12) * uDisp;
-  float sr = 1.0, st = 1.0, g0 = 1.0;
-  if (ios) {
-    // Во сколько раз линза тянет картинку в этой точке: sr — поперёк кромки, st — вдоль неё.
-    float m0 = rim * uEdge.y - lip * uLip, m1 = snell(u + 0.5, Tr) * uEdge.y - sin(3.14159265 * clamp((u + 0.5) / T, 0.0, 1.0)) * uLip;
-    sr = 1.0 / mag + T * (m1 - m0) * 2.0 * L;
-    st = 1.0 / mag - (qn.x > 0.0 ? T * m0 * L / max(R - u, 1.0) : 0.0);
-    // Радуга iOS 26 (замер по видео и снимкам iPhone): красный и синий сдвинуты на экране в разные стороны, и сдвиг —
-    // место точки в капле с переставленными осями: слева сверху оранжевый снаружи и синий внутри, слева снизу наоборот.
-    vec2 e = -((p - lc) / lh).yx * T * DISP_K * uDisp * L * (1.0 - smoothstep(0.35, 1.15, u / T));
-    vec2 tl = vec2(-nl.y, nl.x);
-    dch = nl * dot(e, nl) * clamp(sr, -2.5, 2.5) + tl * dot(e, tl) * st;
+  bool lens = lcov * L > 0.0;
+  float T = max(R * uEdge.x, 4.0), E = uEdge.y * T / R * L, sN = clamp(u / T, 0.0, 1.0);
+  float mag = 1.0, z = 1.0, rim = 0.0, dr = 0.0;
+  vec2 q = p, s1 = p, v = vec2(0.0), dch = vec2(0.0), nl = vec2(0.0);
+  if (lens) {   // вне капли линзу не считаем
+    // Точка под каплей: d1 — для вкладок, q — для плашки (она ещё и сжата к центру капли).
+    // У широкой капли центр — отрезок: у торцов она ведёт себя как обычная, а не тянет картинку через всю ширину.
+    vec2 lrr = capR(uLens, uLensE);
+    nl = normalize(pow(max(abs(p - lc) - lh + lrr, 0.0) / lrr + 1e-4, vec2(SQN - 1.0)) / lrr) * vec2(p.x < lc.x ? -1.0 : 1.0, p.y < lc.y ? -1.0 : 1.0);
+    rim = snell(u, T);
+    dr = (snell(u + 0.5, T) - rim) * 2.0;
+    mag = mix(1.0, uMag, L);
+    v = p - lc;
+    float w0 = max(lh.x - 1.33 * lh.y, 0.0);
+    v.x -= clamp(v.x, -w0, w0);
+    vec2 d1 = p - v * E * rim;
+    q = lc + (d1 - lc) / mag;
+    // Вкладка под этой точкой (uCell — границы вкладок посреди промежутков) увеличена вокруг своего центра.
+    float ci = 0.0, xs = uJ.z + (d1.x - uJ.z) / uJ.x;
+    for (int k = 1; k < 8; k++) { if (xs > uCell[k]) ci = float(k); }
+    z = mix(1.0, uItem, L);
+    vec2 o = uJ.zw + (vec2(uSeg.x + (ci + 0.5) * uSeg.y, uItemY) - uJ.zw) * uJ.xy;
+    s1 = o + (d1 - o) / z;
+    // Радуга iOS 26: красный и синий сдвинуты на экране в разные стороны, и сдвиг — место точки в капле с переставленными
+    // осями: слева сверху оранжевый снаружи и синий внутри, слева снизу наоборот. dch — тот же сдвиг, прошедший через линзу.
+    vec2 e = -((p - lc) / lh).yx * T * DISP_K * uDisp * (1.0 - smoothstep(0.35, 1.15, u / T)) * L;
+    dch = e * (1.0 - E * rim) + v * E * dr * dot(nl, e);
   }
   vec3 bgE = vec3(mix(0.95, 0.13, uDark));
   vec4 cb = tex(p, 0.0);
-  vec4 cg = tex(q, 1.0);
-  if (uDisp > 0.0 && L > 0.01 && lcov > 0.0) {
-    vec4 cr = tex(q - dch, 1.0);
-    vec4 ck = tex(q + dch * mix(1.0, 0.45, uWarm), 1.0);
-    if (ios) {   // ещё две пробы — радуга плавная, без отдельных красных и синих контуров
-      vec4 c1 = tex(q - dch * 0.5, 1.0), c2 = tex(q + dch * 0.5, 1.0);
-      cr = (cr + c1) * 0.5; ck = (ck + c2) * 0.5; cg = cg * 0.5 + (c1 + c2) * 0.25;
-    }
+  vec4 cg = lcov > 0.0 ? tex(s1, 1.0) : cb;
+  if (lens && uDisp > 0.0) {
+    // пять проб — радуга плавная, без отдельных красных и синих контуров
+    vec2 dz = dch / z;
+    vec4 c1 = tex(s1 - dz * 0.5, 1.0), c2 = tex(s1 + dz * 0.5, 1.0);
+    vec4 cr = (tex(s1 - dz, 1.0) + c1) * 0.5, ck = (tex(s1 + dz * mix(1.0, 0.45, uWarm), 1.0) + c2) * 0.5;
+    cg = cg * 0.5 + (c1 + c2) * 0.25;
     vec3 tgt = vec3(cr.r + bgE.r * (1.0 - cr.a), cg.g + bgE.g * (1.0 - cg.a), ck.b + bgE.b * (1.0 - ck.a));
     float A = max(cr.a, max(cg.a, ck.a));
     cg = vec4(clamp(tgt - bgE * (1.0 - A), 0.0, A), A);
@@ -480,18 +467,19 @@ void main() {
   // внутри капли — в преломлённой точке q. Там, где q выходит за плашку, тонировки нет:
   // так форма плашки под каплей искажается по-настоящему.
   // Край плашки под каплей преломляется той же линзой q, что и всё остальное.
-  float dbP = sceneBody(p), dbQ = dbP;
+  float dbQ = dbP;
   if (lcov > 0.0) dbQ = L > 0.5 ? sdCap(q, uBar) : sceneBody(q);
   float fb = mix(dbP, dbQ, lcov);
   vec3 tc = vec3(clamp(0.5 - fb / (px * 1.2), 0.0, 1.0)), ds = vec3(dbQ);
-  if (ios) {
+  float g0 = 1.0;
+  if (lens) {
     // Край плашки через линзу. ds — расстояние до него на экране (gq — во сколько раз линза тянет картинку в этой точке),
     // поэтому линии остаются волосками, как на iPhone, а не расплываются в толстый ободок.
     vec2 bh = uBar.zw * 0.5, bq = q - uBar.xy - bh;
     vec2 nb = normalize(vec2(max(abs(bq.x) - bh.x + min(bh.x, bh.y), 0.0) * sign(bq.x), bq.y) + 1e-5);
-    g0 = length(vec2(dot(nb, nl) * sr, (nb.y * nl.x - nb.x * nl.y) * st));
+    g0 = length(nb * (1.0 - E * rim) + nl * E * dr * dot(v, nb)) / mag;
     float gq = clamp(g0, 0.4, 6.0);
-    ds = vec3(sdCap(q - dch, uBar), dbQ, sdCap(q + dch, uBar)) / gq;
+    ds = vec3(sdCap(q - dch / mag, uBar), dbQ, sdCap(q + dch / mag, uBar)) / gq;
     tc = mix(tc, clamp(0.5 - ds / (px * 1.2 + min(abs(ds.r - ds.b), 3.0) * 0.6), 0.0, 1.0), lcov);
   }
   float tcov = max(tc.r, max(tc.g, tc.b));
@@ -502,15 +490,15 @@ void main() {
   if (gz > 0.0) {
     vec2 gd = (p - uGlow.xy) / 100.0;
     float own = uBtn.z > 0.0 ? mix(uGlow.z, uGlow.w, smoothstep(-6.0, 6.0, sdCap(p, uBar) - sdBtn(p))) : uGlow.z;
-    c = over(vec4((0.3 * own + 0.7 * gz * exp(-dot(gd, gd))) * mix(0.62, mix(0.2, 0.06, uMat), uDark)), c);
+    c = over(vec4((0.3 * own + 0.7 * gz * exp(-dot(gd, gd))) * mix(0.62, 0.06, uDark)), c);
   }
   c = over(vec4(uPill.rgb * uPill.a, uPill.a) * lcov * clamp(1.0 - L, 0.0, 1.0), c);
   // Подсветка стекла капли — только там, где под каплей стекло плашки. «Таблетка»
   // (страница над плашкой) остаётся тёмной, как в оригинале.
-  c = over(vec4(mix(0.1, 0.05 - 0.04 * uMat, uDark)) * lcov * L * tcov, c);
+  c = over(vec4(mix(0.1, 0.01, uDark)) * lcov * L * tcov, c);
 
   // Край плашки внутри капли — тоже через преломление (с расслоением по каналам).
-  if (ios) {
+  if (lens) {
     // Просвет страницы вокруг плашки чуть темнее самой страницы; край плашки — белый волосок.
     vec3 rc = (1.0 - tc) * RING_K;
     float ra = max(rc.r, max(rc.g, rc.b));
@@ -518,43 +506,17 @@ void main() {
     float la = max(ln.r, max(ln.g, ln.b));
     vec4 bc = over(vec4(ln + bgE * (la - ln), la), vec4(bgE * (ra - rc), ra));
     c = over(bc * lcov * L, c);
-  } else if (lens) {
-    vec2 bsh = dch * 0.22;
-    vec3 bRim = vec3(band(-sdCap(q - bsh, uBar), -0.6, 0.7, px), band(-dbQ, -0.6, 0.7, px), band(-sdCap(q + bsh, uBar), -0.6, 0.7, px));
-    float bHi = band(-dbQ, 0.7, 1.9, px);
-    float rA = max(bRim.r, max(bRim.g, bRim.b)) * mix(0.2, 0.55, uDark) * clamp(-dl / 1.5, 0.0, 1.0);
-    vec4 bc = vec4((1.0 - bRim) * 0.35 * rA, rA);
-    bc = over(vec4(bHi * mix(0.3, 0.1, uDark)), bc);
-    c = over(bc * lcov * L, c);
   }
   c = over(content, c);
 
-  if (ios) {
+  if (lens) {
     // Кромка капли: тёмный волосок снаружи и тонкая светлая линия внутри. Цвет даёт только преломление.
     vec4 sh = vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.0, 12.0, u)) * max(-nl.y, 0.0) * mix(0.05, 0.0, uDark));
     sh = over(vec4(band(u, 0.6, 1.5, px) * mix(0.95, 0.06 + 0.14 * nl.y * nl.y, uDark)), sh);
     sh = over(vec4(0.0, 0.0, 0.0, band(u, 0.0, 0.6, px) * mix(0.13, 0.55, uDark)), sh);
     c = over(sh * lcov * L, c);
-  } else if (lens) {
-  vec2 ld = normalize(vec2(-0.55, -0.85));
-  float spec = pow(max(dot(nl, ld), 0.0), 2.0) + 0.75 * pow(max(-dot(nl, ld), 0.0), 2.0);
-  float topShade = (1.0 - smoothstep(0.0, 14.0, u)) * max(-nl.y, 0.0) * mix(0.08, 0.0, uDark);
-  float edge = band(u, 0.0, 0.9, px) * mix(0.15, 0.5, uDark);
-  float ring = band(u, 0.9, 2.4, px) * (0.25 + 0.75 * spec) * mix(0.95, 0.45, uDark);
-  float side = 1.0 - smoothstep(0.0, 5.0, u);
-  vec3 tA = mix(vec3(0.27, 0.59, 1.0), vec3(1.0, 0.69, 0.27), uWarm);
-  vec3 tB = mix(vec3(1.0, 0.77, 0.24), vec3(1.0, 0.49, 0.24), uWarm);
-  float sa = side * max(-nl.x, 0.0) * mix(0.34, 0.16, uWarm);
-  float sb = side * max(nl.x, 0.0) * mix(0.34, 0.14, uWarm);
-  vec4 sh = vec4(0.0, 0.0, 0.0, topShade);
-  sh = over(vec4(0.0, 0.0, 0.0, edge), sh);
-  sh = over(vec4(tA * sa, sa), sh);
-  sh = over(vec4(tB * sb, sb), sh);
-  sh = over(vec4(ring), sh);
-  c = over(sh * lcov * L, c);
   }
 
-  float rimA = band(-d, 0.0, 1.1, px) * (0.35 + 0.65 * max(-n.y, 0.0) + 0.4 * max(n.y, 0.0)) * mix(0.95, 0.32, uDark);
   // Кромка материала iOS 26: волосок около 0,6 pt. Светлая тема (замер по кнопке поиска в видео): свет падает наискосок,
   // блик 0,8 слева сверху и справа снизу, 0,16 в двух других углах. Тёмная (снимки iPhone): блик сверху и снизу,
   // к бокам гаснет, внутрь уходит слабая дымка. На капле остаётся её одобренная кромка.
@@ -563,11 +525,11 @@ void main() {
   float li = mix(smoothstep(0.1, 0.75, abs(dot(n, vec2(0.6, 0.8)))), ny2 * ny2, uDark);
   vec4 g = vec4(fall * fall * ny2 * 0.02 * uDark);
   g = over(vec4(band(-d, 0.0, 0.6, px) * mix(0.16 + 0.64 * li, 0.01 + 0.15 * li, uDark)), g);
-  c = mix(over(vec4(rimA * (1.0 - uMat)), c), over(g, c), uMat * (1.0 - inD));
+  c = over(g * (1.0 - inD), c);
   gl_FragColor = over(c * cov, outer);
 }`;
 
-  const UNIFORMS = ['uRes', 'uDpr', 'uBase', 'uHi', 'uBar', 'uTint', 'uLens', 'uLensE', 'uBtn', 'uJ', 'uBrA', 'uBrB', 'uBrC', 'uBtnR', 'uLift', 'uUnion', 'uMag', 'uLip', 'uEdge', 'uDisp', 'uWarm', 'uDark', 'uMat', 'uPill', 'uGlow', 'uSeg', 'uW[0]'];
+  const UNIFORMS = ['uRes', 'uDpr', 'uBase', 'uHi', 'uBar', 'uTint', 'uLens', 'uLensE', 'uBtn', 'uJ', 'uBrA', 'uBrB', 'uBrC', 'uBtnR', 'uLift', 'uUnion', 'uMag', 'uItem', 'uItemY', 'uEdge', 'uDisp', 'uWarm', 'uDark', 'uPill', 'uGlow', 'uSeg', 'uW[0]', 'uCell[0]'];
 
   const createGL = (canvas) => {
     const opts = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false };
@@ -733,9 +695,8 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 .webgl .gl,.webgl .gp{-webkit-backdrop-filter:blur(10px) saturate(2) brightness(1.03);backdrop-filter:blur(10px) saturate(2) brightness(1.03)}
 .webgl.lz .gl{backdrop-filter:blur(10px) url(#lzA) saturate(2) brightness(1.03)}
 .webgl.lz .bgl{backdrop-filter:blur(10px) url(#lzB) saturate(2) brightness(1.03)}
-:host([glass=classic]) .webgl .gl,:host([glass=classic]) .webgl .gp{-webkit-backdrop-filter:blur(14px) saturate(1.9);backdrop-filter:blur(14px) saturate(1.9)}
 /* перемычка лежит поверх плашки и кнопки: только размытие, иначе насыщенность накладывается дважды */
-:host(:not([glass=classic])) .webgl .ngl{-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.webgl .ngl{-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .lzs{position:absolute;width:0;height:0}
 .webgl .layer{opacity:0}
 .webgl .ind,.webgl .lens{display:none}
@@ -1044,7 +1005,12 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         const lb = s.querySelector('.lb');
         return { ic, lb: lb ? rel(lb) : null, el: lb };
       });
-      this._geo = { w: L.width, h: L.height, bar: barR, btn: rel(this._btn), tr: trR, segs };
+      // Место для увеличения вкладок под каплей: fit — до касания соседних подписей, cell — границы посреди промежутков.
+      const nS = segs.length, sw = (trR.w - 2 * this._in - 2 * (this._pad || 0)) / Math.max(nS, 1), x0 = trR.x + this._in + (this._pad || 0);
+      const ws = segs.map((s) => Math.max(s.ic ? s.ic.w : 0, s.lb ? s.lb.w - 6 : 0)), cell = new Float32Array(8).fill(1e5);
+      let fit = 9;
+      for (let k = 1; k < nS; k++) { fit = Math.min(fit, (2 * sw - 2) / Math.max(ws[k - 1] + ws[k], 1)); if (k < 8) cell[k] = x0 + k * sw + (ws[k - 1] - ws[k]) / 4; }
+      this._geo = { fit, cell, w: L.width, h: L.height, bar: barR, btn: rel(this._btn), tr: trR, segs };
       if (this._glx && L.width && L.height) {
         const cap = this.getAttribute('quality') === 'lite' ? 1.5 : 3;
         const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), cap);
@@ -1062,7 +1028,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
 
     // Карта смещений под текущий размер плашки и кнопки: пересчёт только при смене размера.
     _lensBg() {
-      const on = LENS_BG && this.getAttribute('glass') !== 'classic' && this.getAttribute('quality') !== 'lite';
+      const on = LENS_BG && this.getAttribute('quality') !== 'lite';
       const box = this._liq.parentNode;
       box.classList.toggle('lz', on);
       if (!on) return;
@@ -1177,7 +1143,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       const lens = g('lens', 1, 0, 2);
       return (this._k$ = {
         liftH: g('drop-height', LIFT_H, 1, 1.6), ar: g('drop-ratio', DROP_AR, 1.05, 3),
-        mag: 1 + (MAG - 1) * lens, edgeK: EDGE_K * lens, lip: EDGE_LIP * lens,
+        mag: 1 + ((1 - 2 * RING) * g('drop-height', LIFT_H, 1, 1.6) - 1) * lens, edgeK: EDGE_K * lens, item: 1 + (ITEM - 1) * lens,
         disp: DISP * g('rainbow', 1, 0, 3),
         stretch: BTN_STRETCH * g('stretch', 1, 0, 2), swell: BTN_SWELL * g('swell', 1, 0, 2),
       });
@@ -1460,7 +1426,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
         st$.maskComposite = ops.join(',');
         st$.webkitMaskComposite = ops.map((o) => WK[o]).join(',');
       }
-      if (this._glx) this._draw({ B, br, Lr, C: hasC ? C : null, E: hasC ? E : null, pieces, lift: L01, union, jx, jy, ox, oy, tr, segW, n });
+      if (this._glx) this._draw({ B, br, Lr, C: hasC ? C : null, E: hasC ? E : null, pieces, lift: L01, union, jx, jy, ox, oy, tr, segW, n, fit: g.fit, cell: g.cell });
       else this._fallback(Lu, L01, tr);
     }
 
@@ -1475,8 +1441,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       // Тонировка стекла (раньше была фоном .gl в CSS): теперь её рисует шейдер, чтобы капля её преломляла.
       // Тёмная тема — серая дымка: чёрная страница под ней 56, светлая картинка ≈ 115 (замер со снимка iPhone),
       // поэтому «таблетка» (страница) в капле тёмная, а стекло вокруг неё серое.
-      const mat = this.getAttribute('glass') !== 'classic';
-      const tc = col.dark ? (mat ? [79, 79, 81, 0.66] : [96, 96, 102, 0.42]) : mat ? [248, 248, 250, 0.58] : [250, 250, 252, 0.6];
+      const tc = col.dark ? [79, 79, 81, 0.66] : [248, 248, 250, 0.58];
       gl.uniform4f(u.uTint, (tc[0] / 255) * tc[3], (tc[1] / 255) * tc[3], (tc[2] / 255) * tc[3], tc[3]);
       gl.uniform4f(u.uLens, f.Lr.x, f.Lr.y, Math.max(f.Lr.w, 0.01), Math.max(f.Lr.h, 0.01));
       gl.uniform1f(u.uLensE, 1 + (LENS_E - 1) * f.lift);
@@ -1494,12 +1459,12 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       const cfg = this._cfg();
       gl.uniform1f(u.uMag, cfg.mag);
       gl.uniform2f(u.uEdge, EDGE_W, cfg.edgeK);
-      gl.uniform1f(u.uLip, cfg.lip);
+      gl.uniform1f(u.uItem, Math.min(cfg.item, Math.max(1, f.fit)));
+      gl.uniform1f(u.uItemY, f.tr.y + f.tr.h / 2);
       gl.uniform1f(u.uDisp, lite || dm === 'none' ? 0 : cfg.disp);
       gl.uniform1f(u.uWarm, dm === 'warm' ? 1 : 0);
       gl.uniform1f(u.uDark, col.dark);
-      gl.uniform1f(u.uMat, this.getAttribute('glass') === 'classic' ? 0 : 1);
-      gl.uniform4f(u.uPill, col.pill[0], col.pill[1], col.pill[2], col.pill[3] * (mat && col.dark ? 0.4 : 1));   // стекло в тёмной теме светлее прежнего — индикатор слабее, чтобы подпись читалась
+      gl.uniform4f(u.uPill, col.pill[0], col.pill[1], col.pill[2], col.pill[3] * (col.dark ? 0.4 : 1));   // стекло в тёмной теме светлее прежнего — индикатор слабее, чтобы подпись читалась
       gl.uniform4f(u.uGlow, this._gp.x, this._gp.y, clamp(this._s.gb.x, 0, 1), clamp(this._s.gt.x, 0, 1));
       const ov = this.getAttribute('variant') === 'overlay';
       gl.uniform4f(u.uSeg, f.tr.x + this._in + (this._pad || 0), Math.max(f.segW, 1), f.n, ov ? 1 : 0);
@@ -1507,6 +1472,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
       Wt.fill(0);
       for (let k = 0; k < Math.min(8, this._w.length); k++) Wt[k] = this._w[k];
       gl.uniform1fv(u.uW, Wt);
+      gl.uniform1fv(u.uCell, f.cell);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
@@ -1535,7 +1501,7 @@ button{all:unset;box-sizing:border-box;cursor:pointer}
   }
 
   class GlassTabBar extends LiquidSegments {
-    static get observedAttributes() { return ['value', 'tabs', 'variant', 'active-tint', 'inactive-tint', 'bar-tint', 'height', 'padding', 'symbol-variant', 'theme', 'no-action', 'max-width', 'dispersion', 'quality', 'glass', 'vertical', 'icons-only', 'drop-height', 'drop-ratio', 'lens', 'rainbow', 'stretch', 'swell']; }
+    static get observedAttributes() { return ['value', 'tabs', 'variant', 'active-tint', 'inactive-tint', 'bar-tint', 'height', 'padding', 'symbol-variant', 'theme', 'no-action', 'max-width', 'dispersion', 'quality', 'vertical', 'icons-only', 'drop-height', 'drop-ratio', 'lens', 'rainbow', 'stretch', 'swell']; }
     static get version() { return VERSION; }
 
     _render() {
